@@ -176,19 +176,33 @@ def make_camera_source_section(ctx: AppContext, usb_row_widgets: list):
 
 
 def make_tower_picker(ctx: AppContext):
-    """Which PATLITE tower is this station's, when several are plugged in.
+    """Which PATLITE tower is this station's (Left / Right ...), by USB port.
     Returns (row layout, reload)."""
-    from patlite_lr6 import find_towers  # optional_deps imports it the same way
+    from ...tower import hid_tower_paths
+    from ...tower_ports import read_station_file, station_choices, tower_ports
 
     combo = QComboBox()
-    scan = QPushButton("Scan")
+    scan = QPushButton(tr("Scan"))
+    identify = QPushButton(tr("Identify"))
+    identify.setToolTip(tr("Flash this station's tower yellow with a beep for 3 s."))
+
+    def owners() -> dict:
+        """USB port / path -> the other station that picked it by hand."""
+        stations = max(int(read_station_file(1).get("stations", 1) or 1), ctx.station)
+        return {c: n for n, c in enumerate(station_choices(stations, read_station_file), 1)
+                if c and n != ctx.station}
 
     def fill() -> None:
         combo.blockSignals(True)
         combo.clear()
-        combo.addItem(tr("First tower found"), "")
-        for n, path in enumerate(find_towers(), 1):
-            combo.addItem(tr("Tower {} (USB {})").format(n, path), path)
+        combo.addItem(tr("Auto (USB order)"), "")
+        taken = owners()
+        for port, path in tower_ports(hid_tower_paths()):
+            text = tr("USB port {}").format(port)
+            other = taken.get(port) or taken.get(path)
+            if other:
+                text += "  " + tr("(used by Station {})").format(other)
+            combo.addItem(text, port)
         wanted = ctx.settings["tower_usb_path"]
         if wanted and combo.findData(wanted) < 0:
             combo.addItem(tr("Not plugged in (USB {})").format(wanted), wanted)
@@ -202,7 +216,9 @@ def make_tower_picker(ctx: AppContext):
 
     combo.currentIndexChanged.connect(lambda _: chosen())
     scan.clicked.connect(fill)
+    identify.clicked.connect(lambda: ctx.tower.identify())
     fill()
-    layout = row(tip_label("Tower:", "With one tower per station, pick this station's. The USB port decides "
-                                     "which is which, so keep each in its own port.", combo), combo, scan)
+    layout = row(tip_label("Tower:", "With one tower per station (Left / Right), pick this station's USB port, "
+                                     "then press Identify: that tower flashes. Auto = station 1 takes the first "
+                                     "USB port, station 2 the next.", combo), combo, scan, identify)
     return layout, fill

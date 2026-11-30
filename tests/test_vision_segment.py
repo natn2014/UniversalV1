@@ -186,6 +186,9 @@ class Failures(unittest.TestCase):
         res = tool_with([("sponge", 0.9, SPONGES_ON_GLASS[0])]).run(FRAME)
         self.assertFalse(res.ok)
         self.assertEqual(res.text, "no part")
+        self.assertTrue(res.extra["absent"])  # empty table: STANDBY, not NG
+        from app.vision.total import total_state
+        self.assertEqual(total_state([res], None), "YELLOW")
 
     def test_no_model_chosen(self):
         res = create("segment").run(FRAME)

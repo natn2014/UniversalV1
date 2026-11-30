@@ -17,6 +17,10 @@ serves every station: a scan clears the NG of the station on screen, or the
 only station waiting for one.
 """
 
+import os
+import socket
+import ssl
+import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
@@ -156,6 +160,51 @@ def _handler(service: "_PushService"):
     return Handler
 
 
+CERT_DIR = os.path.expanduser("~/.local/share/UniversalV1")
+TLS_FIRST_BYTE = 0x16  # a TLS handshake record; plain HTTP starts with a letter
+
+
+def tls_context(cert_dir: Optional[str] = None) -> Optional[ssl.SSLContext]:
+    """A server context with a self-signed certificate, made on first use.
+    None (plain HTTP only) when openssl is missing or fails."""
+    cert_dir = cert_dir or CERT_DIR
+    cert, key = os.path.join(cert_dir, "face_push_cert.pem"), os.path.join(cert_dir, "face_push_key.pem")
+    try:
+        if not (os.path.exists(cert) and os.path.exists(key)):
+            os.makedirs(cert_dir, exist_ok=True)
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key,
+                            "-out", cert, "-days", "7300", "-subj", "/CN=UniversalV1 face push"],
+                           check=True, capture_output=True, timeout=60)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1  # older terminals
+        try:
+            ctx.set_ciphers("DEFAULT:@SECLEVEL=0")
+        except ssl.SSLError:
+            pass
+        ctx.load_cert_chain(cert, key)
+        return ctx
+    except (OSError, subprocess.SubprocessError, ssl.SSLError):
+        return None
+
+
+class _PushServer(ThreadingHTTPServer):
+    """HTTP and HTTPS on one port: the first byte of each connection decides."""
+
+    tls: Optional[ssl.SSLContext] = None
+
+    def finish_request(self, request, client_address) -> None:  # runs in the request's thread
+        if self.tls is not None:
+            try:
+                request.settimeout(10.0)
+                first = request.recv(1, socket.MSG_PEEK)
+                if first and first[0] == TLS_FIRST_BYTE:
+                    request = self.tls.wrap_socket(request, server_side=True)
+                request.settimeout(None)
+            except (OSError, ssl.SSLError):
+                return
+        super().finish_request(request, client_address)
+
+
 class _PushService:
     def __init__(self, port: int, emit: Callable[[FaceScan], None], report: Callable[[bool, str], None]) -> None:
         self.port, self._emit, self._report = port, emit, report
@@ -167,11 +216,12 @@ class _PushService:
 
     def start(self) -> None:
         try:
-            self._server = ThreadingHTTPServer(("0.0.0.0", self.port), _handler(self))
+            self._server = _PushServer(("0.0.0.0", self.port), _handler(self))
         except OSError as exc:
             self._report(False, f"Face scanner: can't listen on port {self.port} ({exc.strerror or exc})")
             return
         self._server.daemon_threads = True
+        self._server.tls = tls_context()
         threading.Thread(target=self._server.serve_forever, name="face-push", daemon=True).start()
         threading.Thread(target=self._watch, name="face-push-watch", daemon=True).start()
         self._report(False, f"Face scanner: waiting for the scanner on port {self.port}...")

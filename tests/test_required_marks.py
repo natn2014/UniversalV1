@@ -351,6 +351,20 @@ class MonitorMarks(TabsTest):
         self.assertEqual(tab._latch.state, "RED")
         tab.deleteLater()
 
+    def test_vision_only_job_hides_model_and_ai_table(self):
+        """D92 Part Check: no AI model, image tools only: no "Model: —" line
+        and no empty AI table (room for the image on a 10" screen)."""
+        from app.vision import create
+        tab = MonitorTab(self.ctx)
+        self.assertFalse(tab.model_label.isHidden())
+        self.ctx.set_tools([create("segment", model="nowhere.pt")])
+        self.assertTrue(tab.model_label.isHidden())
+        self.assertTrue(tab.table.isHidden())
+        self.assertTrue(tab.ai_header.isHidden())
+        self.ctx.set_tools([])
+        self.assertFalse(tab.model_label.isHidden())
+        tab.deleteLater()
+
     def test_inspection_type_in_the_info_strip(self):
         tab = MonitorTab(self.ctx)
         self.assertNotIn("Inspection", tab.monitor_info_label.text())  # no model loaded

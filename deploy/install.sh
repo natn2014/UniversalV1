@@ -448,6 +448,26 @@ check_only() {
     grep -q "^AutomaticLoginEnable=true" /etc/gdm3/custom.conf 2>/dev/null && ok "automatic login" || warn "no automatic login"
     systemctl --user is-enabled "$SERVICE_NAME" >/dev/null 2>&1 && ok "service enabled ($(systemctl --user is-active "$SERVICE_NAME" 2>/dev/null))" \
         || warn "service not enabled: run --from 12"
+    # Stations started at boot, each with its name and boot job (last job).
+    "$PY" - "$APP_DIR" <<'PYEOF' 2>/dev/null | while IFS= read -r line; do ok "$line"; done
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+def read(p):
+    try:
+        return json.loads(p.read_text())
+    except (OSError, ValueError):
+        return {}
+s1 = read(root / "app_settings.json")
+n = max(1, int(s1.get("stations", 1) or 1))
+print(f"stations at boot: {n}")
+for i in range(1, n + 1):
+    s = s1 if i == 1 else read(root / f"app_settings_s{i}.json")
+    last = root / "part_configs" / (".last_part" if i == 1 else f".last_part_s{i}")
+    job = last.read_text().strip() if last.exists() else "(none)"
+    tower = s.get("tower_usb_path") or "Auto (USB order)"
+    print(f"  {s.get('station_name') or f'Station {i}'}: job {job}, tower {tower}")
+PYEOF
     [ -f "$APP_DIR/$MARK_MODEL" ] && ok "mark model" || warn "mark model $MARK_MODEL missing"
 }
 

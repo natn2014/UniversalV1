@@ -215,6 +215,7 @@ class SegmentTool(Tool):
             return self.fail(str(exc))
         if m["side"] is None:
             res = self.fail("no part")
+            res.extra["absent"] = True  # empty table: STANDBY, not NG (total_state)
             if self.both_sides:
                 self._no_part(now)
                 st = self._sides()

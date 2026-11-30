@@ -751,6 +751,12 @@ TH = {
         "ถ้ามีไฟทาวเวอร์สถานีละตัว เลือกตัวของสถานีนี้ ระบบแยกตามพอร์ต USB จึงต้องเสียบพอร์ตเดิมเสมอ",
     "Scan": "ค้นหา",
     "First tower found": "ตัวแรกที่พบ",
+    "With one tower per station (Left / Right), pick this station's USB port, then press Identify: that tower flashes. Auto = station 1 takes the first USB port, station 2 the next.":
+        "ไฟทาวเวอร์สถานีละตัว (ซ้าย / ขวา) เลือกพอร์ต USB ของสถานีนี้ แล้วกด ระบุตัว: ไฟตัวนั้นจะกะพริบ อัตโนมัติ = สถานี 1 ใช้พอร์ต USB แรก สถานี 2 ใช้พอร์ตถัดไป",
+    "Identify": "ระบุตัว",
+    "Flash this station's tower yellow with a beep for 3 s.": "กะพริบไฟทาวเวอร์ของสถานีนี้เป็นสีเหลืองพร้อมเสียงบี๊บ 3 วินาที",
+    "Auto (USB order)": "อัตโนมัติ (ตามพอร์ต USB)",
+    "Tower Light: Not Connected — cannot identify it.": "ไฟทาวเวอร์: ไม่ได้เชื่อมต่อ — ระบุตัวไม่ได้",
     "NO CAMERA": "ไม่มีกล้อง",
     "Camera disconnected — check the LAN cable / IP. Reconnecting...": "กล้องหลุด — ตรวจสาย LAN / IP กำลังเชื่อมต่อใหม่...",
     # Face scanner (ZKTeco) NG reset
@@ -797,6 +803,8 @@ FORMATS = {
     "Connecting to {}...": "กำลังเชื่อมต่อ {}...",
     "Tower {} (USB {})": "ไฟทาวเวอร์ {} (USB {})",
     "Not plugged in (USB {})": "ไม่ได้เสียบ (USB {})",
+    "USB port {}": "พอร์ต USB {}",
+    "(used by Station {})": "(สถานี {} ใช้อยู่)",
     "Waiting for camera {}... check the LAN cable / IP.": "รอกล้อง {}... ตรวจสาย LAN / IP",
     "Station {}: {}": "สถานี {}: {}",
     "Station {}": "สถานี {}",

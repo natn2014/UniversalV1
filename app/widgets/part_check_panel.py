@@ -27,9 +27,9 @@ from .layout import make_card
 
 NOT_CHECKED = "#3a4048"
 CHIP_QSS = ("QLabel {{ background: {bg}; color: {fg}; border-radius: 6px; font-weight: 700;"
-            " padding: 4px 8px; min-width: 58px; }}")
-BANNER_QSS = ("QLabel {{ background: {bg}; color: {fg}; border-radius: 8px; font-size: 22pt;"
-              " font-weight: 800; padding: 8px; }}")
+            " padding: {pad}px 8px; min-width: 58px; }}")
+BANNER_QSS = ("QLabel {{ background: {bg}; color: {fg}; border-radius: 8px; font-size: {size}pt;"
+              " font-weight: 800; padding: {pad}px; }}")
 CHIPS = {True: ("✓ OK", OK_GREEN, "#ffffff"), False: ("✗ NG", NG_RED, "#ffffff"), None: ("—", NOT_CHECKED, "#c8ced6")}
 
 
@@ -66,6 +66,7 @@ class PartCheckPanel(QWidget):
         self.hint.setAlignment(Qt.AlignCenter)
         self.hint.setContentsMargins(0, 0, 10, 0)
         body.addWidget(self.hint)
+        self._compact = False
         self._rows: List[tuple] = []  # (name label, chip label)
         self._last: Optional[ToolResult] = None
         self._item_class = "sponge"
@@ -87,11 +88,19 @@ class PartCheckPanel(QWidget):
             name.setVisible(i < n)
             chip.setVisible(i < n)
 
-    @staticmethod
-    def _set_chip(chip: QLabel, state: Optional[bool]) -> None:
+    def set_compact(self, compact: bool) -> None:
+        """Short screen (10" panel): tighter rows and a smaller banner."""
+        if compact == self._compact:
+            return
+        self._compact = compact
+        self.grid.setVerticalSpacing(2 if compact else 6)
+        self.banner.setMinimumHeight(40 if compact else 56)
+        self.show_result(self._last, self._item_class)
+
+    def _set_chip(self, chip: QLabel, state: Optional[bool]) -> None:
         text, bg, fg = CHIPS[state]
         chip.setText(text)
-        chip.setStyleSheet(CHIP_QSS.format(bg=bg, fg=fg))
+        chip.setStyleSheet(CHIP_QSS.format(bg=bg, fg=fg, pad=2 if self._compact else 4))
 
     def rows(self) -> List[tuple]:
         """(name, chip text) of the visible rows (tests, screenshots)."""
@@ -131,7 +140,8 @@ class PartCheckPanel(QWidget):
             text, bg, fg = tr("NO GLASS"), NOT_CHECKED, "#c8ced6"
             hint = result.text if result is not None and result.text and result.text != "no part" else ""
         self.banner.setText(text)
-        self.banner.setStyleSheet(BANNER_QSS.format(bg=bg, fg=fg))
+        self.banner.setStyleSheet(BANNER_QSS.format(bg=bg, fg=fg, size=16 if self._compact else 22,
+                                                    pad=4 if self._compact else 8))
         self.banner.setProperty("_i18n_skip", True)
         self.hint.setText(hint)
         self.hint.setProperty("_i18n_skip", True)

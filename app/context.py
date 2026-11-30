@@ -57,7 +57,7 @@ class AppContext(QObject):
         self.worker.set_slow_hz(self.settings["slow_tool_hz"])
         self.worker.set_image_adjust(ImageAdjust.from_settings(self.settings))
         self.settings.changed.connect(self._on_settings_changed)
-        self.tower = TowerController(self.settings, self)
+        self.tower = TowerController(self.settings, self, station=station)
         # One relay board for every station: station 1 owns it (its settings
         # hold the board and all roles); the others see it through RelayStation.
         self.owns_relay = relay is None

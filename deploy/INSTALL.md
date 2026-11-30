@@ -170,9 +170,17 @@ result and outputs. Example: the D92 quarter glass Part Check on two tables.
 4. Outputs: the relay board is shared. On **Station 1 > Settings > Relay I/O**,
    pick roles such as DO1 = Station 1: OK, DO2 = Station 1: NG,
    DO3 = Station 2: OK, DO4 = Station 2: NG. Inputs work the same way
-   (Station 2: Trigger). With one PATLITE tower per station, choose each
-   station's tower in Settings > Tower & Buzzer. Keep each tower in the same
-   USB port, because the port decides which tower is which.
+   (Station 2: Trigger).
+5. Tower lights (one PATLITE per station, e.g. Left / Right): the app finds each
+   tower by its **USB port** (`1-2.1`), not by `/dev/hidrawN`, which changes
+   between boots. *Auto (USB order)* gives Station 1 the first port and Station 2
+   the next. To pin them, on each station open Settings > Tower & Buzzer, pick the
+   USB port, press **Identify** (the tower flashes yellow and beeps for 3 s) and
+   Save. A station never falls back to another station's tower. Keep each tower in
+   its port. Station names: `"station_name"` in each settings file (e.g. "Left").
+6. Boot: each station reopens its last job and starts inspecting (Settings >
+   Camera > *Start inspecting when the app opens*). `./deploy/install.sh --check`
+   lists the stations, their boot jobs and towers.
 
 Station 2 keeps its own settings in `app_settings_s2.json` and its own last job.
 Jobs are shared by both stations. NG images from station 2 are tagged `S2` in

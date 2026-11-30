@@ -12,6 +12,8 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QScrollArea,
+    QScroller,
     QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
@@ -363,9 +365,25 @@ class MonitorTab(QWidget):
         side_panel = QFrame()
         side_panel.setObjectName("sidePanel")
         side_panel.setFixedWidth(SIDE_PANEL_WIDTH)
-        side_layout = QVBoxLayout(side_panel)
+        panel_layout = QVBoxLayout(side_panel)
+        panel_layout.setContentsMargins(0, 0, 0, 0)
+        panel_layout.setSpacing(0)
+        # Tables, Part Check and Auto Capture scroll (finger drag) when the
+        # screen is short (10" panel); the OK / NG counters stay at the bottom.
+        side_content = QWidget()
+        side_content.setObjectName("sidePanelContent")
+        side_layout = QVBoxLayout(side_content)
         side_layout.setContentsMargins(0, 0, 0, 0)
         side_layout.setSpacing(0)
+        side_scroll = QScrollArea()
+        side_scroll.setObjectName("sidePanelScroll")
+        side_scroll.setWidgetResizable(True)
+        side_scroll.setFrameShape(QFrame.NoFrame)
+        side_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        side_scroll.setStyleSheet("QScrollArea#sidePanelScroll, QWidget#sidePanelContent { background: transparent; }")
+        side_scroll.setWidget(side_content)
+        QScroller.grabGesture(side_scroll.viewport(), QScroller.LeftMouseButtonGesture)
+        panel_layout.addWidget(side_scroll, 1)
         # The preset short name, big, above the marks (only when it is checked).
         side_layout.addWidget(self.short_name_tile)
         self.ai_header = QLabel()
@@ -385,12 +403,13 @@ class MonitorTab(QWidget):
         side_layout.addWidget(autocapture_header)
         side_layout.addWidget(self.master_strip)
         autocapture_row = QHBoxLayout()
-        autocapture_row.setContentsMargins(6, 6, 6, 0)
+        autocapture_row.setContentsMargins(6, 6, 6, 6)
         autocapture_row.setSpacing(6)
         autocapture_row.addWidget(self.autocapture_button, 1)
         autocapture_row.addWidget(self.masters_button)
         side_layout.addLayout(autocapture_row)
-        side_layout.addWidget(self._build_cycle_counters())
+        side_layout.addStretch(0)
+        panel_layout.addWidget(self._build_cycle_counters())
 
         content_row = QHBoxLayout()
         content_row.addWidget(video_frame, 1)
@@ -506,11 +525,15 @@ class MonitorTab(QWidget):
         super().resizeEvent(event)
         self._fit_part_model()
 
+    def _compact_height(self) -> bool:
+        return self.window().height() < COMPACT_WINDOW_HEIGHT
+
     def _fit_part_model(self) -> None:
         """Part and Model large on a big screen, smaller on a small one, where
         32pt cuts a long part number off and takes the image's height."""
-        compact = self.window().height() < COMPACT_WINDOW_HEIGHT
+        compact = self._compact_height()
         name = "monitorPartModelCompact" if compact else "monitorPartModel"
+        self.part_check_panel.set_compact(compact)
         for label in (self.part_label, self.model_label):
             if label.objectName() != name:
                 label.setObjectName(name)
@@ -526,6 +549,7 @@ class MonitorTab(QWidget):
         # Values formatted in after translating: a part number is never translated.
         self.part_label.setText(tr("Part: {}").format(part))
         self.model_label.setText(tr("Model: {}").format(model))
+        self._apply_ai_visibility()
         parts = []
         if self._ctx.filters.perspective:
             parts.append(tr("Top View"))
@@ -1379,6 +1403,23 @@ class MonitorTab(QWidget):
         self._show_judge_mode()  # the switch may have changed on the Settings tab
         self._set_short_name_tile("RED" if self._short_name_zoom else None)  # the preset may have changed
 
+    def _apply_ai_visibility(self) -> None:
+        """A job without an AI model (image tools only, e.g. the D92 Part
+        Check) shows no "Model: —" line and no empty AI table: on the small
+        10" screen that room goes to the camera image and the tool panels."""
+        if not hasattr(self, "ai_header"):
+            return  # still building the tab (the side panel comes later)
+        # Vision-only job: no model, image tools decide. Without tools either
+        # (nothing set up yet) the AI table stays, as before.
+        has_model = bool(self._ctx.model_path) or not getattr(self._ctx, "tools", None)
+        filters = self._ctx.filters
+        by_marks = filters.by_marks
+        self.model_label.setVisible(has_model)
+        self.ai_header.setVisible(has_model)
+        self.table.setVisible(has_model and not by_marks and not filters.by_gauge)
+        self.mark_table.setVisible(has_model and by_marks)
+        self.gauge_table.setVisible(has_model and filters.by_gauge)
+
     def _show_judge_mode(self) -> None:
         """Required Marks mode: the mark table instead of the class counts."""
         if self._inspection_types() != self._kinds_shown:
@@ -1392,9 +1433,7 @@ class MonitorTab(QWidget):
         badge, title = (("gauge", "Gauge Reader") if filters.by_gauge else
                         ("mark", "Required Marks") if by_marks else ("ai", "AI Detections"))
         set_badge_title(self.ai_header, badge, tr(title))
-        self.table.setVisible(not by_marks and not filters.by_gauge)
-        self.mark_table.setVisible(by_marks)
-        self.gauge_table.setVisible(filters.by_gauge)
+        self._apply_ai_visibility()
         if mode_changed:
             self._gauge_hold.reset()
             self._point_smoother.reset()
@@ -1455,7 +1494,10 @@ class MonitorTab(QWidget):
         if not tool_results:
             self.tool_table.setRowCount(0)
             return
-        self._set_tool_panel_visible(True)
+        # Short screen: the Part Check card already shows its only tool, so the
+        # table goes and the card's PASS / NG banner fits without scrolling.
+        only_part_check = part_check is not None and len(tool_results) == 1
+        self._set_tool_panel_visible(not (only_part_check and self._compact_height()))
         mm = bool(self._ctx.mm_per_px)
         self.tool_table.setRowCount(len(tool_results))
         for row, result in enumerate(tool_results):
@@ -1463,6 +1505,10 @@ class MonitorTab(QWidget):
                 verdict = QTableWidgetItem("…")
                 verdict.setBackground(QBrush(QColor(STANDBY_YELLOW)))
                 verdict.setForeground(QBrush(QColor("#1a1a1a")))
+            elif result.extra.get("absent"):  # no part in view: STANDBY, not NG
+                verdict = QTableWidgetItem("—")
+                verdict.setBackground(QBrush(QColor("#3a4048")))
+                verdict.setForeground(QBrush(QColor("#c8ced6")))
             else:
                 verdict = QTableWidgetItem("OK" if result.ok else "NG")
                 verdict.setBackground(QBrush(QColor(OK_GREEN if result.ok else NG_RED)))

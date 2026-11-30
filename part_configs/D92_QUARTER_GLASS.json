@@ -1,0 +1,53 @@
+{
+  "part_no": "D92_QUARTER_GLASS",
+  "model_path": null,
+  "confidence_threshold": 0.6,
+  "max_detections": 3,
+  "target_class_1": null,
+  "target_class_2": null,
+  "target_gate": "OR",
+  "selected_classes": [],
+  "judge_mode": "detection",
+  "required_classes": [],
+  "mark_conf": {},
+  "check_layout": false,
+  "short_name_expected": "",
+  "perspective": null,
+  "roi": null,
+  "autocapture_masters": [],
+  "tools": [
+    {
+      "kind": "segment",
+      "name": "D92 glass + sponge",
+      "roi": [
+        0.0,
+        0.0,
+        1.0,
+        1.0
+      ],
+      "low": 3.0,
+      "high": 3.0,
+      "enabled": true,
+      "follow_position": true,
+      "pre": [],
+      "model": "weights/d92_quarter_glass_seg.pt",
+      "conf": 0.5,
+      "expected_side": "\u0e2b\u0e25\u0e31\u0e07",
+      "front_class": "glass_front",
+      "back_class": "glass_back",
+      "item_class": "sponge",
+      "item_conf": 0.4,
+      "both_sides": true,
+      "reset_s": 3.0
+    }
+  ],
+  "tools_gate": "AND",
+  "mm_per_px": null,
+  "gauge": {
+    "value_at_start": 0.1,
+    "value_at_end": 0.0,
+    "unit": "MPa",
+    "spec_min": 0.0,
+    "spec_max": 0.1
+  }
+}

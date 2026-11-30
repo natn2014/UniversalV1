@@ -150,6 +150,22 @@ What you do set up:
 
 Steps, `nmcli` commands and a ping check: [deploy/INSTALL.md](deploy/INSTALL.md#network-one-poe-switch-tp-link-tl-sg1008mp).
 
+## This station: devices and logins
+
+The devices on this Jetson's network (checked 2026-11-30). Two stations, **Left** and **Right**, each with its own IP camera and PATLITE tower, and one face scanner for both.
+
+| Device | IP | Login | Notes |
+|---|---|---|---|
+| Left camera (Imou / Dahua `IPC-F22`) | `192.168.1.108` | user `admin`, password `admincctv1234` | Not PoE: own power adapter. Main stream 1920 × 1080. In the app: Settings > Camera > Source: IP camera (Dahua / Imou) |
+| Right camera (Imou / Dahua) | `192.168.1.109` (to set) | user `admin`, password `admincctv1234` | Not connected yet. A new camera comes up at `.108` too: change its IP before plugging both in |
+| Face scanner (ZKTeco SpeedFace-V3L) | `192.168.1.201` | | Factory address. ADMS push to the Jetson, port 8088. Its firmware always uses HTTPS; the app accepts that |
+| Jetson | `192.168.1.111` | | Given by the office router (DHCP): reserve it, the scanner pushes to it |
+
+- The camera's label "safety code" no longer works: use the password above.
+- Dahua / Imou cameras lock the login for about 30 minutes after 5 wrong passwords.
+- **At boot** both stations start by themselves with the job **D92_QUARTER_GLASS** and start inspecting (each station's last job; Settings > Camera > *Start inspecting when the app opens*). With no glass in view a station shows STANDBY, not NG. `./deploy/install.sh --check` lists the stations, their jobs and towers.
+- **Tower lights:** Left = Station 1, Right = Station 2. With Tower set to *Auto (USB order)*, the tower in the lower USB port (e.g. `1-2.1`) is Left and the next one is Right. To pin them: Settings > Tower & Buzzer on each station, pick its **USB port**, press **Identify** (that tower flashes yellow and beeps), then Save. A station never uses the other station's tower.
+
 ## Installation
 
 On a Jetson Orin Nano (Ubuntu 24.04 / JetPack, CUDA 13), the installer does everything in a checked order and sets up the start at boot:
@@ -397,6 +413,20 @@ Jetson กล้อง IP 2 ตัว บอร์ดรีเลย์ แล�
 - ใช้อินเทอร์เน็ตเฉพาะตอนติดตั้ง / อัปเดต (Wi-Fi หรือเสียบเราเตอร์ที่พอร์ตว่าง)
 
 ขั้นตอน คำสั่ง `nmcli` และการ ping ตรวจสอบ: [deploy/INSTALL.md](deploy/INSTALL.md#network-one-poe-switch-tp-link-tl-sg1008mp)
+
+### เครื่องนี้: อุปกรณ์และรหัสผ่าน
+
+| อุปกรณ์ | IP | การเข้าระบบ |
+|---|---|---|
+| กล้องฝั่งซ้าย (Imou / Dahua) | `192.168.1.108` | ผู้ใช้ `admin` รหัสผ่าน `admincctv1234` (ไม่ใช่ safety code บนฉลาก) |
+| กล้องฝั่งขวา (Imou / Dahua) | `192.168.1.109` (ต้องตั้ง) | ผู้ใช้ `admin` รหัสผ่าน `admincctv1234` กล้องใหม่จะมาที่ `.108` เหมือนกัน ต้องเปลี่ยน IP ก่อนเสียบพร้อมกัน |
+| เครื่องสแกนหน้า ZKTeco | `192.168.1.201` | เชื่อมแบบ ADMS push มาที่ Jetson พอร์ต 8088 |
+| Jetson | `192.168.1.111` | ได้จากเราเตอร์ (DHCP) ควรจองไว้ |
+
+กรอกรหัสผ่านผิด 5 ครั้ง กล้องจะล็อกการเข้าระบบประมาณ 30 นาที
+
+- **เปิดเครื่อง:** ทั้งสองสถานี (ซ้าย / ขวา) เปิดเองพร้อมงาน **D92_QUARTER_GLASS** และเริ่มตรวจทันที ถ้าไม่มีกระจกในภาพจะแสดง STANDBY ไม่ใช่ NG
+- **ไฟทาวเวอร์:** ซ้าย = สถานี 1 ขวา = สถานี 2 ถ้าตั้งเป็น *อัตโนมัติ (ตามพอร์ต USB)* ตัวที่เสียบพอร์ต USB ลำดับแรกคือซ้าย ตัวถัดไปคือขวา หรือเลือกพอร์ตเองที่ ตั้งค่า > ไฟทาวเวอร์ แล้วกด **ระบุตัว** (ไฟตัวนั้นกะพริบเหลืองและมีเสียงบี๊บ) แล้วบันทึก
 
 ### การติดตั้ง
 

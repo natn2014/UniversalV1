@@ -4,6 +4,7 @@ station a scan resets, and the Monitor keeping an NG until a face."""
 
 import os
 import socket
+import ssl
 import tempfile
 import time
 import unittest
@@ -166,6 +167,30 @@ class Push(unittest.TestCase):
         self.assertEqual([s.who for s in got], ["Somchai (ID 5)"])
         self.assertEqual(got[0].device, "CQZ7224460001")
         self.assertIn(True, links)
+
+    def test_https_and_http_on_one_port(self):
+        """Newer SpeedFace firmware always pushes over HTTPS."""
+        port = free_port()
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fs, "CERT_DIR", tmp):
+            face = FaceScanner(FakeSettings(face_enabled=True, face_protocol="push", face_push_port=port))
+            got = []
+            face.register(1, lambda: True, got.append)
+            face.restart()
+            try:
+                insecure = ssl.create_default_context()
+                insecure.check_hostname = False
+                insecure.verify_mode = ssl.CERT_NONE
+                reply = urllib.request.urlopen(urllib.request.Request(
+                    f"https://127.0.0.1:{port}/iclock/cdata?SN=TLS1&table=ATTLOG&Stamp=1",
+                    data=f"7\t{now_text()}\t0\t15\t\t0\t0\n".encode()), timeout=10, context=insecure).read()
+                self.assertEqual(reply, b"OK: 1")
+                plain = urllib.request.urlopen(f"http://127.0.0.1:{port}/iclock/getrequest?SN=TLS1", timeout=3).read()
+                self.assertEqual(plain, b"OK")
+                pump(lambda: got)
+            finally:
+                face.stop()
+            self.assertTrue(os.path.exists(os.path.join(tmp, "face_push_cert.pem")))
+        self.assertEqual([s.user_id for s in got], ["7"])
 
     def test_port_in_use(self):
         with socket.socket() as busy:

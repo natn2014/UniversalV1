@@ -3,7 +3,10 @@ from typing import Optional
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from .optional_deps import BUZZER_OFF, BUZZER_ON, LED_ON, TowerLight
+
+LED_FLASH = 0x2  # PATLITE LED pattern 1 (blink)
 from .settings import AppSettings
+from .tower_ports import choose, read_station_file, station_choices, tower_ports
 
 try:
     import hid
@@ -13,6 +16,17 @@ except Exception:
 PATLITE_VID, PATLITE_PID = 0x191A, 0x8003
 # How often the watchdog checks the cable / retries the connection.
 WATCHDOG_MS = 2000
+
+
+def hid_tower_paths() -> list:
+    """hidapi paths of every LR6 plugged in ([] without hidapi)."""
+    if hid is None:
+        return []
+    try:
+        return [d["path"].decode() if isinstance(d["path"], bytes) else str(d["path"])
+                for d in hid.enumerate(PATLITE_VID, PATLITE_PID)]
+    except Exception:
+        return []
 
 
 def device_present(path: str = "") -> Optional[bool]:
@@ -44,9 +58,10 @@ class TowerController(QObject):
     buzzer_enabled_changed = Signal(bool)
     message = Signal(str)
 
-    def __init__(self, settings: AppSettings, parent: Optional[QObject] = None) -> None:
+    def __init__(self, settings: AppSettings, parent: Optional[QObject] = None, station: int = 1) -> None:
         super().__init__(parent)
         self._settings = settings
+        self.station = station
         self._tower = None
         self._connected = False
         self._last_state: Optional[str] = None
@@ -68,16 +83,45 @@ class TowerController(QObject):
         if text != self._connection_text:
             self.connection_text_changed.emit(text)
 
-    @property
-    def _usb_path(self) -> str:
-        """This station's tower ("" = the first found)."""
+    def _saved_choice(self) -> str:
+        """This station's saved tower: a USB port, an old hid path, or "" = Auto."""
         try:
             return str(self._settings["tower_usb_path"] or "")
         except (KeyError, TypeError):
             return ""
 
+    def _stations(self) -> int:
+        try:
+            if self.station <= 1:
+                return max(1, int(self._settings["stations"]))
+            return max(1, int(read_station_file(1).get("stations", 1)))
+        except (KeyError, TypeError, ValueError):
+            return 1
+
+    def _resolve(self):
+        """(hid path, first_found): which tower to open now. first_found = the
+        single-station default "any tower" (also lets pyusb open it). An empty
+        path without first_found = this station's tower isn't plugged in."""
+        own, stations = self._saved_choice(), self._stations()
+        if hid is None:
+            return own, not own and self.station == 1
+        if stations <= 1 and not own:
+            return "", True
+        choices = station_choices(max(stations, self.station), read_station_file)
+        choices[self.station - 1] = own
+        tower = choose(self.station, choices, tower_ports(hid_tower_paths()))
+        return (tower[1] if tower else ""), False
+
+    @property
+    def _usb_path(self) -> str:
+        """This station's tower's current hid path ("" = first found / none)."""
+        return self._resolve()[0]
+
     def _present(self) -> Optional[bool]:
-        return device_present(self._usb_path) if self._usb_path else device_present()
+        path, first_found = self._resolve()
+        if first_found:
+            return device_present()
+        return device_present(path) if path else False
 
     @property
     def connected(self) -> bool:
@@ -119,9 +163,11 @@ class TowerController(QObject):
     def _try_open(self) -> bool:
         if self._present() is False:
             return False  # don't open (and log) a device that isn't plugged in
+        path, first_found = self._resolve()
+        if not path and not first_found:
+            return False
         try:
-            self._tower = (TowerLight(backend="auto", path=self._usb_path) if self._usb_path
-                           else TowerLight(backend="auto"))
+            self._tower = TowerLight(backend="auto", path=path) if path else TowerLight(backend="auto")
             self._tower.open()
         except Exception:
             self._tower = None
@@ -227,6 +273,33 @@ class TowerController(QObject):
     def set_ok_beep_ms(self, value: int) -> None:
         # No preview here: spinbox arrows fire on every step, so use Test.
         self._settings.set(ok_beep_ms=value)
+
+    def identify(self, seconds: float = 3.0) -> bool:
+        """Flashes this station's tower yellow with a short beep, so the user
+        can see which physical tower it is; then shows the current state again."""
+        if not self.connected:
+            self.message.emit("Tower Light: Not Connected — cannot identify it.")
+            return False
+        try:
+            self._tower.set_buzzer(BUZZER_ON, limit=1)
+            self._tower.set_tower(yellow=LED_FLASH)
+        except Exception:
+            self._disconnected()
+            return False
+        self._last_state = None  # update_state() repaints even if the state didn't change
+        QTimer.singleShot(int(seconds * 1000), self._end_identify)
+        return True
+
+    def _end_identify(self) -> None:
+        if self.connected:
+            try:
+                self._tower.set_buzzer(BUZZER_OFF)
+                self._tower.set_tower()
+            except Exception:
+                self._disconnected()
+                return
+        if self._wanted_state is not None:
+            self.update_state(self._wanted_state)
 
     def test_ok_beep(self) -> None:
         if not self.connected:

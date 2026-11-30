@@ -39,6 +39,32 @@ def bench(model_path: Path, imgsz: int, runs: int = 30) -> float:
     return (time.perf_counter() - t0) / runs * 1000
 
 
+def fp16_onnx_without_modelopt() -> None:
+    """TensorRT 11 is strongly typed: FP16 must be baked into the ONNX first.
+    Ultralytics does that with NVIDIA ModelOpt, whose pip package pulls a
+    second (CPU) onnxruntime next to onnxruntime-gpu. Without ModelOpt, convert
+    with onnxconverter-common instead (inputs / outputs stay FP32)."""
+    try:
+        import modelopt  # noqa: F401
+        return
+    except ImportError:
+        pass
+    import onnx
+    from onnxconverter_common import float16
+    from ultralytics.utils.export import engine
+
+    def to_fp16(onnx_file, quantize, dataset, shape, dynamic, prefix):
+        if quantize != 16:
+            raise SystemExit("INT8 with TensorRT 11 needs NVIDIA ModelOpt (pip install nvidia-modelopt[onnx])")
+        out = str(Path(onnx_file).with_suffix(".fp16.onnx"))
+        print(f"{prefix} converting ONNX to FP16 with onnxconverter-common...")
+        model = float16.convert_float_to_float16(onnx.load(onnx_file), keep_io_types=True)
+        onnx.save(model, out)
+        return out
+
+    engine.modelopt_quantize_onnx = to_fp16
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("model", type=Path, help="the .pt to convert")
@@ -51,6 +77,8 @@ def main(argv=None) -> int:
         raise SystemExit(f"{pt}: give an existing .pt")
     imgsz = args.imgsz or train_imgsz(pt) or 640
     from ultralytics import YOLO
+    if not args.fp32:
+        fp16_onnx_without_modelopt()
     print(f"exporting {pt.name} at {imgsz} px, {'FP32' if args.fp32 else 'FP16'} (several minutes)...")
     out = Path(YOLO(str(pt)).export(format="engine", imgsz=imgsz, half=not args.fp32, device=0))
     print(f"engine: {out}")
