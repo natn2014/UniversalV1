@@ -1,0 +1,140 @@
+"""Two stations in one app: each has its own settings and last job, both share
+one relay board with Station 1 / Station 2 roles, and the station bar shows
+each station's result. Offscreen, temp files, hardware mocked."""
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+import app.jobs as jobs_mod  # noqa: E402
+import app.ng_log as ng_log  # noqa: E402
+import app.paths as paths_mod  # noqa: E402
+import app.settings as settings_mod  # noqa: E402
+import app.tabs.settings_tab as settings_tab_mod  # noqa: E402
+from app.relay_io import RelayIOController, RelayStation, roles_for, split_role, station_role, DO_ROLES  # noqa: E402
+
+APP = QApplication.instance() or QApplication([])
+
+
+class Temp(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = root = Path(self.tmp.name)
+        jobs = root / "jobs"
+        self.patches = [
+            mock.patch.object(settings_mod, "APP_SETTINGS_FILE", root / "app_settings.json"),
+            mock.patch.object(paths_mod, "ROOT_DIR", root),
+            mock.patch.object(paths_mod, "PART_CONFIGS_DIR", jobs),
+            mock.patch.object(paths_mod, "MARK_MODEL_PATH", root / "missing.pt"),
+            mock.patch.object(jobs_mod, "PART_CONFIGS_DIR", jobs),
+            mock.patch.object(jobs_mod, "LAST_PART_FILE", jobs / ".last_part"),
+            mock.patch.object(ng_log, "NG_LOGS_DIR", root / "ng"),
+            mock.patch.object(settings_tab_mod, "find_cameras", return_value=[]),
+            mock.patch("app.tower.TowerController.connect_device"),
+            mock.patch("app.relay_io.RelayIOController.restart"),
+        ]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+
+class Roles(unittest.TestCase):
+    def test_names(self):
+        self.assertEqual(station_role("ok", 1), "ok")
+        self.assertEqual(station_role("ok", 2), "ok@2")
+        self.assertEqual(station_role("none", 2), "none")
+        self.assertEqual(split_role("ng@2"), ("ng", 2))
+        self.assertEqual(split_role("ng"), ("ng", 1))
+
+    def test_choices(self):
+        self.assertEqual(roles_for(DO_ROLES, 1), DO_ROLES)
+        values = [v for v, _ in roles_for(DO_ROLES, 2)]
+        self.assertIn("ok@2", values)
+        self.assertIn("ok", values)
+        self.assertEqual(values.count("none"), 1)
+
+
+class SharedRelay(Temp):
+    def test_each_station_drives_its_own_outputs(self):
+        s = settings_mod.AppSettings()
+        s.set(relay_enabled=True, relay_do_roles={"1": "ok", "2": "ng", "3": "ok@2", "4": "ng@2"},
+              relay_di_roles={"1": "trigger", "2": "trigger@2"})
+        relay = RelayIOController(s)
+        writes = []
+        relay.write = lambda ch, on: writes.append((ch, on))
+        st2 = RelayStation(relay, 2)
+        relay.update_state("GREEN")  # station 1 OK
+        st2.update_state("RED")  # station 2 NG
+        self.assertEqual(relay._wanted, {1: True, 2: False, 3: False, 4: True})
+        st2.update_state("GREEN")
+        self.assertEqual(relay._wanted, {1: True, 2: False, 3: True, 4: False})
+        self.assertTrue(st2.has_input("trigger"))
+        self.assertFalse(st2.has_input("confirm_ng"))
+
+    def test_trigger_goes_to_its_station(self):
+        s = settings_mod.AppSettings()
+        relay = RelayIOController(s)
+        st2 = RelayStation(relay, 2)
+        got = []
+        st2.input_pressed.connect(got.append)
+        relay.input_pressed.emit("trigger")  # station 1's
+        relay.input_pressed.emit("trigger@2")
+        self.assertEqual(got, ["trigger"])
+        self.assertEqual(st2.text, relay.text)  # the rest is the shared board
+
+
+class Files(Temp):
+    def test_station_files(self):
+        from app.context import AppContext
+        one, two = AppContext(station=1), AppContext(station=2, relay=None)
+        one.settings.set(camera_source="rtsp://a/1")
+        one.settings.commit()
+        two.settings.set(camera_source="rtsp://b/2")
+        two.settings.commit()
+        self.assertTrue((self.root / "app_settings.json").exists())
+        self.assertTrue((self.root / "app_settings_s2.json").exists())
+        self.assertEqual(settings_mod.AppSettings()["camera_source"], "rtsp://a/1")
+        self.assertEqual(AppContext(station=2).camera_source, "rtsp://b/2")
+        one.set_current_part("D92")
+        two.set_current_part("D92-B")
+        self.assertEqual(jobs_mod.read_last_part(), "D92")
+        self.assertEqual(jobs_mod.read_last_part(two.last_part_file), "D92-B")
+        self.assertEqual(two.station_name, "Station 2")
+
+
+class Window(Temp):
+    def test_two_stations_share_relay_and_show_results(self):
+        from app.main_window import MainWindow, StationsWindow
+        settings_mod.save_app_settings({"stations": 2})
+        first = MainWindow()
+        win = StationsWindow(first, 2)
+        try:
+            one, two = (p.ctx for p in win.pages)
+            self.assertIs(two.relay.controller, one.relay_controller)
+            self.assertTrue(one.owns_relay)
+            self.assertFalse(two.owns_relay)
+            two.result_changed.emit("RED")
+            one.result_changed.emit("GREEN")
+            self.assertIn("NG", win.buttons[1].text())
+            self.assertIn("OK", win.buttons[0].text())
+            two.worker.camera_connected.emit(False)
+            self.assertIn("NO CAMERA", win.buttons[1].text())
+            win.show_station(1)
+            self.assertIs(win.stack.currentWidget(), win.pages[1])
+        finally:
+            for page in win.pages:
+                page.shutdown()
+
+
+if __name__ == "__main__":
+    unittest.main()

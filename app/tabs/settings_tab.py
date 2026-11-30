@@ -44,6 +44,8 @@ from ..widgets.touch_input import attach_keyboard, attach_numpad
 from ..widgets.video_view import VideoView
 from .settings.image_card import make_image_card
 from .settings.relay_card import make_relay_card
+from .settings.face_card import make_face_card
+from .settings.camera_source import make_camera_source_section, make_tower_picker
 
 GAUGE_INVALID_TEXT = "Gauge: MAX must be above MIN, and Value at Start must differ from Value at End."
 DEFAULT_MARK_CONF = 40  # % for a newly ticked mark (the standard-mark model is checked at 0.4)
@@ -306,7 +308,15 @@ class SettingsTab(QWidget):
         self.model_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
 
         camera_card, camera_body = make_card("Camera", icon="camera")
-        camera_body.addLayout(row(tip_label("Camera:", "Which camera to use. Tap Scan Cameras after plugging one in.", self.camera_combo), self.camera_combo, self.scan_button, None))
+        usb_row = QWidget()
+        usb_row.setObjectName("clearBox")
+        usb_layout = row(tip_label("Camera:", "Which camera to use. Tap Scan Cameras after plugging one in.", self.camera_combo), self.camera_combo, self.scan_button, None)
+        usb_layout.setContentsMargins(0, 0, 0, 0)
+        usb_row.setLayout(usb_layout)
+        source_box, reload_source = make_camera_source_section(self._ctx, [usb_row])
+        self._machine_reloaders.append(reload_source)
+        camera_body.addWidget(source_box)
+        camera_body.addWidget(usb_row)
         camera_body.addLayout(row(tip_label("Resolution:", "Image size asked from the camera. Higher = finer detail but slower; Actual shows what the camera gave.", self.resolution_combo), self.resolution_combo, None))
         camera_body.addWidget(self.resolution_actual_label)
         self.auto_start_checkbox = QCheckBox("Start inspecting when the app opens")
@@ -320,6 +330,9 @@ class SettingsTab(QWidget):
 
         tower_card, tower_body = make_card("Tower Light & Buzzer", icon="tower")
         tower_body.addWidget(self.tower_status_label)
+        tower_row, reload_towers = make_tower_picker(self._ctx)
+        tower_body.addLayout(tower_row)
+        self._machine_reloaders.append(reload_towers)
         tower_body.addWidget(self.buzzer_enabled_checkbox)
         tower_body.addLayout(row(
             tip_label("NG alarm:", "How the buzzer sounds while the result is NG.", self.buzzer_pattern_combo), self.buzzer_pattern_combo, None, self.buzzer_test_button))
@@ -547,6 +560,9 @@ class SettingsTab(QWidget):
         self.relay_card, reload_relay = make_relay_card(self._ctx, self)
         self.add_section_widget("relay", self.relay_card)
         self._machine_reloaders.append(reload_relay)
+        self.face_card, reload_face = make_face_card(self._ctx)
+        self.add_section_widget("relay", self.face_card)
+        self._machine_reloaders.append(reload_face)
         self.show_section("camera")
         self._refresh_job_note()
         translator().language_changed.connect(self._on_language_changed)

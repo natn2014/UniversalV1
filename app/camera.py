@@ -1,5 +1,7 @@
 import os
+import re
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -51,6 +53,104 @@ MAX_CAMERA_INDEX = 10
 # CAP_DSHOW is Windows-only; use V4L2 on Linux (Jetson) and let OpenCV
 # auto-pick elsewhere.
 CAMERA_BACKEND = cv2.CAP_V4L2 if sys.platform.startswith("linux") else cv2.CAP_ANY
+
+
+# Network (IP / CCTV) cameras: opened with FFmpeg. A stream that gives no
+# frame for this long counts as lost; opening waits at most this long.
+NETWORK_OPEN_TIMEOUT_MS = 5000
+NETWORK_READ_TIMEOUT_MS = 3000
+NETWORK_SCHEMES = ("rtsp://", "rtsps://", "http://", "https://")
+
+
+def is_network_source(source) -> bool:
+    return isinstance(source, str) and source.strip().lower().startswith(NETWORK_SCHEMES)
+
+
+def mask_url(url: str) -> str:
+    """rtsp://admin:secret@10.0.0.5/... -> rtsp://admin:***@10.0.0.5/... (for
+    status text and logs: the camera password never shows on screen)."""
+    return re.sub(r"(://[^:/@]+):[^@/]*@", r"\1:***@", str(url))
+
+
+def dahua_rtsp_url(ip: str, user: str = "admin", password: str = "", channel: int = 1,
+                   subtype: int = 0, port: int = 554) -> str:
+    """RTSP address of a Dahua / Imou camera. subtype 0 = main stream (full
+    size: use it, the sponges are small), 1 = sub stream."""
+    from urllib.parse import quote
+    auth = f"{quote(user, safe='')}:{quote(password, safe='')}@" if user else ""
+    return f"rtsp://{auth}{ip.strip()}:{int(port)}/cam/realmonitor?channel={int(channel)}&subtype={int(subtype)}"
+
+
+def open_network_capture(url: str, transport: str = "tcp"):
+    """cv2.VideoCapture on a stream URL with timeouts (None if it won't open)."""
+    # FFmpeg options are read from the environment when the stream opens.
+    os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = f"rtsp_transport;{'udp' if transport == 'udp' else 'tcp'}"
+    try:
+        cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG, [
+            cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, NETWORK_OPEN_TIMEOUT_MS,
+            cv2.CAP_PROP_READ_TIMEOUT_MSEC, NETWORK_READ_TIMEOUT_MS])
+    except Exception:
+        return None
+    if not cap.isOpened():
+        cap.release()
+        return None
+    return cap
+
+
+class LatestFrameReader:
+    """Reads a network stream in its own thread and keeps only the newest
+    frame. A camera sends frames at its own rate; when inspection is slower,
+    OpenCV would queue them and the picture would fall seconds behind the
+    real part. read() returns the newest frame not seen yet, waiting up to
+    `timeout` for one; grab() is a no-op (nothing to skip)."""
+
+    def __init__(self, cap, timeout: float = NETWORK_READ_TIMEOUT_MS / 1000) -> None:
+        self._cap = cap
+        self._timeout = timeout
+        self._cond = threading.Condition()
+        self._frame = None
+        self._seq = 0
+        self._seen = 0
+        self._alive = True
+        self._thread = threading.Thread(target=self._loop, name="LatestFrameReader", daemon=True)
+        self._thread.start()
+
+    def _loop(self) -> None:
+        while self._alive:
+            ok, frame = self._cap.read()
+            with self._cond:
+                if not ok:
+                    self._alive = False  # stream ended / lost: read() reports it
+                else:
+                    self._frame, self._seq = frame, self._seq + 1
+                self._cond.notify_all()
+
+    def read(self):
+        deadline = time.monotonic() + self._timeout
+        with self._cond:
+            while self._seq == self._seen and self._alive:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    return False, None
+                self._cond.wait(left)
+            if self._seq == self._seen:
+                return False, None
+            self._seen = self._seq
+            return True, self._frame
+
+    def grab(self) -> bool:
+        return True
+
+    def get(self, prop):
+        return self._cap.get(prop)
+
+    def isOpened(self) -> bool:
+        return self._alive
+
+    def release(self) -> None:
+        self._alive = False
+        self._thread.join(timeout=self._timeout + 1.0)
+        self._cap.release()
 
 
 def find_cameras(max_index: int = 10) -> List[int]:
@@ -106,6 +206,8 @@ class VideoWorker(QThread):
         super().__init__()
         self._running = False
         self._camera_index: Optional[int] = None
+        self._source = ""  # network stream URL; "" = the USB camera at _camera_index
+        self._transport = "tcp"
         self._model_path: Optional[Path] = None
         self._model = None
         self._target_fps: int = 30
@@ -134,6 +236,16 @@ class VideoWorker(QThread):
 
     def set_camera_index(self, index: Optional[int]) -> None:
         self._camera_index = index
+
+    def set_camera_source(self, source: str, transport: str = "tcp") -> None:
+        """A network camera (rtsp://...) instead of the USB camera; "" = USB.
+        Takes effect at the next start()."""
+        self._source = source.strip() if is_network_source(source) else ""
+        self._transport = transport
+
+    @property
+    def camera_source(self) -> str:
+        return self._source
 
     def set_inference_args(self, args: Optional[dict]) -> None:
         """Extra arguments for the model call (a gauge job's conf / iou / imgsz);
@@ -319,11 +431,39 @@ class VideoWorker(QThread):
         cap.release()
         return None
 
+    def _open_network(self):
+        """The network camera wrapped in a LatestFrameReader, once it gives a
+        frame; None if it can't be reached now."""
+        cap = open_network_capture(self._source, self._transport)
+        if cap is None:
+            return None
+        ok, frame = cap.read()
+        if not ok or frame is None:
+            cap.release()
+            return None
+        self.resolution_changed.emit(frame.shape[1], frame.shape[0])
+        return LatestFrameReader(cap)
+
     def _open_camera(self):
         """Opens the camera, retrying every RECONNECT_INTERVAL_S until it
         delivers frames or stop() is called (then returns None). The chosen
         index is tried first; after a replug the camera can come back as
-        another /dev/videoN, so the other indices are searched too."""
+        another /dev/videoN, so the other indices are searched too. A
+        network camera is retried at its URL."""
+        if self._source:
+            announced = False
+            while self._running:
+                cap = self._open_network()
+                if cap is not None:
+                    return cap
+                if not announced:
+                    announced = True
+                    self._set_camera_ok(False)
+                    self.status.emit(f"Waiting for camera {mask_url(self._source)}... check the LAN cable / IP.")
+                deadline = time.monotonic() + RECONNECT_INTERVAL_S
+                while self._running and time.monotonic() < deadline:
+                    time.sleep(0.05)
+            return None
         announced = False
         while self._running:
             others = [i for i in range(MAX_CAMERA_INDEX) if i != self._camera_index]
@@ -347,7 +487,7 @@ class VideoWorker(QThread):
         return None
 
     def _run_stream(self) -> None:
-        if self._camera_index is None:
+        if self._camera_index is None and not self._source:
             self.status.emit("Select a camera.")
             return
 
@@ -389,7 +529,9 @@ class VideoWorker(QThread):
                     reconnecting = True
                     self.last_raw_frame = None
                     self._set_camera_ok(False)
-                    self.status.emit("Camera disconnected — check the USB cable. Reconnecting...")
+                    self.status.emit("Camera disconnected — check the LAN cable / IP. Reconnecting..."
+                                     if self._source else
+                                     "Camera disconnected — check the USB cable. Reconnecting...")
                 continue
             failures = 0
             last_ok = time.monotonic()

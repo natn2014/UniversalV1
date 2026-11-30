@@ -26,13 +26,13 @@ and begins inspecting.
 |---|------|--------------|
 | 1 | preflight | Jetson, Ubuntu 24.04, CUDA, Python 3.12, 10 GB free, internet, sudo |
 | 2 | system | apt: Python build tools, Qt/X11 libraries, zbar, Tesseract (+ headers), HID, fonts with Thai |
-| 3 | devices | tower light udev rule; user in `video`, `plugdev`, `dialout` |
+| 3 | devices | tower light udev rule; user in `video`, `plugdev`, `dialout`; if the `ufw` firewall is on, opens the face scanner's push port (8088/tcp) |
 | 4 | venv | `.venv` with pip / setuptools / wheel |
 | 5 | torch | PyTorch with CUDA **first**, then checked on the GPU |
 | 6 | opencv | `opencv-python-headless` |
 | 7 | ultralytics | YOLO; removes the `opencv-python` it pulls in (its Qt breaks PySide6) and reinstalls headless |
 | 8 | pyside6 | Qt user interface |
-| 9 | extras | hidapi, pyzbar, pytesseract, tesserocr (fast OCR; optional) |
+| 9 | extras | hidapi, pyzbar, pytesseract, tesserocr (fast OCR; optional), pyzk (face scanner SDK; optional) |
 | 10 | verify | every import, the GPU, the model file, the test suite |
 | 11 | power | nvpmodel 25 W (MAXN SUPER trips over-current on this board); fan profile `cool` in `/etc/nvfancontrol.conf` (the old file is kept as `.before-universalv1`) |
 | 12 | autostart | GDM automatic login, no screen lock / blanking, systemd user service |
@@ -60,3 +60,89 @@ tail -f logs/app.log                     # the app's own output
 
 `deploy/wire-harness-detector.service` is from the earlier wire-harness project
 (other paths) and is not used.
+
+## Two stations with IP (CCTV) cameras
+
+One Jetson can run two inspection stations, each with its own IP camera, job,
+result and outputs. Example: the D92 quarter glass Part Check on two tables.
+
+**Network**
+
+- Connect both cameras, the Jetson and the relay board to one switch. Dahua
+  PoE cameras need a **PoE** switch, or a power adapter for each camera.
+- Give everything a fixed IP on one subnet, for example: Jetson `192.168.1.10`,
+  camera 1 `192.168.1.101`, camera 2 `192.168.1.102`, relay board `192.168.1.201`.
+  Set the Jetson's address with `nmcli` or Settings > Network.
+
+**Each Dahua camera** (in its own web page, `http://<camera IP>`)
+
+- Main stream: **H.264**, 1920×1080 (or 2560×1440), **10–15 fps**, Smart Codec
+  **off**. H.265 and 4K are slower for the Jetson to decode. The sub stream is
+  too small to see the sponges.
+- Mount the camera so the glass fills most of the picture, with steady lighting.
+
+**The app**
+
+1. Open `app_settings.json` (in the app folder) and set `"stations": 2`, then
+   restart the app. A bar at the top now shows **Station 1** and **Station 2**
+   with their live results. Tap a station to see its page; both keep running.
+2. On each station: **Settings > Camera > Source: IP camera (Dahua / Imou)**.
+   Enter the IP, user and password, leave Channel 1 and Main stream, then tap
+   **Test**. It should show the picture size, for example `OK: 1920 × 1080`. For
+   other brands choose **IP camera (RTSP address)** and type the full address.
+   Tap Save.
+3. On each station: Job Change > the D92 job. In **Tools**, draw the Part Check
+   (AI Seg) area over the whole glass.
+4. Outputs: the relay board is shared. On **Station 1 > Settings > Relay I/O**,
+   pick roles such as DO1 = Station 1: OK, DO2 = Station 1: NG,
+   DO3 = Station 2: OK, DO4 = Station 2: NG. Inputs work the same way
+   (Station 2: Trigger). With one PATLITE tower per station, choose each
+   station's tower in Settings > Tower & Buzzer. Keep each tower in the same
+   USB port, because the port decides which tower is which.
+
+Station 2 keeps its own settings in `app_settings_s2.json` and its own last job.
+Jobs are shared by both stations. NG images from station 2 are tagged `S2` in
+the Log.
+
+**Model speed:** build a TensorRT engine on the Jetson once (close the app
+first; it takes 5–15 min):
+
+```bash
+.venv/bin/python tools/export_trt.py weights/d92_quarter_glass_seg.pt
+```
+
+This writes `weights/d92_quarter_glass_seg.engine`, which the app then uses
+instead of the `.pt`. Build it again after each retrain.
+
+## Face scanner NG reset (ZKTeco SpeedFace-V3L)
+
+When this is on, an NG stays on the Monitor (and on the NG relay output) until an allowed
+person shows their face at the scanner. Each reset is written to `ng_logs/ng_resets.csv`
+(time, station, job, user ID, name). One scanner serves both stations: a scan resets the
+station on screen, or the only station that has an NG.
+
+1. **Network:** plug the scanner into the same PoE switch (the V3L needs a 12 V adapter unless
+   you use a PoE splitter). Give it a fixed IP on the same subnet, e.g. 192.168.1.150
+   (scanner menu **COMM > Ethernet**).
+2. **Enrol** the supervisors' faces on the scanner (**User Mgt > New User**). Note their user IDs.
+3. **Connection.** Use one of these:
+   - **ADMS push (recommended, nothing to install):** on the scanner, **COMM > Cloud Server
+     Setting**: server address = the Jetson's IP, port = `8088`, HTTPS / domain name off. The
+     scanner also takes its clock from the Jetson. `install.sh` step 3 opens the port when the
+     firewall is on. If you changed the port later, run `./deploy/install.sh --from 3` again.
+   - **TCP/IP SDK:** `install.sh` step 9 installs pyzk (or `./deploy/install.sh --from 9`), then choose "TCP/IP SDK" in the app with the
+     scanner's IP, port 4370 and its comm key (**COMM > Comm Key**, 0 = none).
+4. **In the app:** on Station 1, **Settings > Relay I/O > Face Scanner (NG reset)**:
+   - tick **Reset NG with the face scanner**;
+   - pick the connection;
+   - type the **Allowed IDs**, e.g. `1, 5` (empty = anyone enrolled);
+   - Save.
+
+   The status line turns green ("connected") once the scanner checks in, about 30 s after its
+   Cloud Server setting is saved.
+5. **Test:** make an NG, then scan an allowed face. The Monitor goes back to STANDBY and the
+   status bar shows "NG reset by <name> (ID n)". A face that isn't allowed shows "... is not
+   allowed to reset NG".
+
+If the scanner is down, nobody can clear an NG. As a fallback, tick **Confirm NG button on
+screen works too**, or untick the face scanner.

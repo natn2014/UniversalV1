@@ -1,6 +1,7 @@
 """Part Check (AI seg) tool: side + item count judging and the failure cases,
 with a fake segmentation predictor (no model or GPU needed)."""
 
+import os
 import unittest
 from unittest import mock
 
@@ -207,6 +208,26 @@ class Saving(unittest.TestCase):
                          ("weights/d92_quarter_glass_seg.pt", "front", 0.6))
         self.assertEqual((again.low, again.high), (3.0, 3.0))
         self.assertTrue(SegmentTool.SLOW)
+
+
+class EngineImgsz(unittest.TestCase):
+    """A TensorRT .engine (built on the Jetson) has no checkpoint: its
+    image size comes from the JSON header Ultralytics writes before it."""
+
+    def test_reads_header(self):
+        import json
+        import tempfile
+        from app.vision.segment import _engine_imgsz
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "m.engine")
+            meta = json.dumps({"imgsz": [1600, 1600], "task": "segment"}).encode()
+            with open(path, "wb") as f:
+                f.write(len(meta).to_bytes(4, "little") + meta + b"\x00engine-bytes")
+            self.assertEqual(_engine_imgsz(path), 1600)
+            with open(path, "wb") as f:
+                f.write(b"\xff\xff\xff\x7fjunk")
+            self.assertIsNone(_engine_imgsz(path))
+            self.assertIsNone(_engine_imgsz(os.path.join(d, "missing.engine")))
 
 
 if __name__ == "__main__":

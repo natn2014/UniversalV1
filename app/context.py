@@ -5,16 +5,17 @@ from PySide6.QtCore import QObject, Signal, Slot
 
 from . import jobs
 from .autocapture import load_masters
-from .camera import VideoWorker, parse_resolution
+from .camera import VideoWorker, is_network_source, parse_resolution
 from .gauge import GAUGE_INFERENCE
 from .gauge_log import GaugeDataLog
 from .image_adjust import ImageAdjust
 from .judgement import DetectionFilters
 from .optional_deps import YOLO
-from .paths import TOOLS_DIR
+from .paths import TOOLS_DIR, station_last_part_file, station_settings_file
 from .perspective import normalize_quad
 from .roi import normalize_roi
-from .relay_io import RelayIOController
+from .face_scanner import FaceScanner
+from .relay_io import RelayIOController, RelayStation
 from .settings import AppSettings
 from .tower import TowerController
 from .vision.store import tools_from_config, tools_to_config
@@ -35,6 +36,7 @@ class AppContext(QObject):
     gauge_reading_changed = Signal(object)  # gauge.GaugeReading, each frame of a gauge job
     judge_mode_changed = Signal(str)  # "detection" / "required" / "gauge"
     mm_per_px_changed = Signal(object)  # Optional[float]
+    result_changed = Signal(object)  # held state "GREEN" / "RED" / "YELLOW" / None (station bar)
     # Requests one tab makes of another, so a missing step can be done for
     # the user instead of telling them to go and do it.
     camera_scan_requested = Signal()  # rescan; handled synchronously
@@ -42,16 +44,28 @@ class AppContext(QObject):
     stop_stream_requested = Signal()
     show_tab_requested = Signal(str)  # tab title, e.g. "Job Change"
 
-    def __init__(self, parent: Optional[QObject] = None) -> None:
+    def __init__(self, parent: Optional[QObject] = None, station: int = 1, relay=None, face=None) -> None:
+        """station: 1, 2, ... (one camera each; station 1 uses the classic
+        files). relay: a RelayIOController shared by every station (one
+        board); None makes this context's own."""
         super().__init__(parent)
-        self.settings = AppSettings()
+        self.station = station
+        self.last_part_file = station_last_part_file(station)
+        self.settings = AppSettings(station_settings_file(station))
         self.worker = VideoWorker()
         self.worker.set_resolution(parse_resolution(self.settings["camera_resolution"]))
         self.worker.set_slow_hz(self.settings["slow_tool_hz"])
         self.worker.set_image_adjust(ImageAdjust.from_settings(self.settings))
         self.settings.changed.connect(self._on_settings_changed)
         self.tower = TowerController(self.settings, self)
-        self.relay = RelayIOController(self.settings, self)
+        # One relay board for every station: station 1 owns it (its settings
+        # hold the board and all roles); the others see it through RelayStation.
+        self.owns_relay = relay is None
+        self.relay_controller = RelayIOController(self.settings, self) if relay is None else relay
+        self.relay = self.relay_controller if relay is None else RelayStation(relay, station)
+        # One face scanner too (NG reset), set up in station 1's settings.
+        self.owns_face = face is None
+        self.face = FaceScanner(self.settings, self) if face is None else face
         self.filters = DetectionFilters()
         self.gauge_log = GaugeDataLog()
         self.worker.qr_read.connect(self._on_qr_read)
@@ -66,6 +80,16 @@ class AppContext(QObject):
         # The Monitor's latest filtered AI detections (None = no frame yet), so
         # Settings can teach the required marks from a good part.
         self.last_detections: Optional[list] = None
+
+    @property
+    def camera_source(self) -> str:
+        """This station's network camera URL ("" = the USB camera)."""
+        source = str(self.settings["camera_source"]).strip()
+        return source if is_network_source(source) else ""
+
+    @property
+    def station_name(self) -> str:
+        return str(self.settings["station_name"]).strip() or f"Station {self.station}"
 
     @property
     def model_path(self) -> Optional[Path]:
@@ -191,7 +215,7 @@ class AppContext(QObject):
         self.worker.set_part_no(part_no)
         self.gauge_log.set_part(part_no)
         if part_no is None:
-            jobs.clear_last_part()
+            jobs.clear_last_part(self.last_part_file)
         else:
-            jobs.write_last_part(part_no)
+            jobs.write_last_part(part_no, self.last_part_file)
         self.part_changed.emit(part_no)

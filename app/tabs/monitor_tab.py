@@ -47,7 +47,7 @@ from ..gauge import (
     out_of_spec_text,
     read_gauge,
 )
-from ..ng_log import save_ng_image
+from ..ng_log import log_ng_reset, save_ng_image
 from ..paths import CAPTURES_IMAGES_DIR, CAPTURES_LABELS_DIR, NO_PART_NAME
 from ..roi import detections_in_crop, roi_to_pixels
 from ..theme import (
@@ -136,6 +136,9 @@ class MonitorTab(QWidget):
         ctx.tower.connection_text_changed.connect(self._on_tower_connection_text)
         ctx.relay.connection_changed.connect(self._refresh_monitor_info)
         ctx.relay.input_pressed.connect(self._on_relay_input)
+        # Face scanner: an allowed face clears this station's NG.
+        ctx.face.register(ctx.station, lambda: self._latch.awaiting_confirm, self._face_reset)
+        ctx.face.connection_changed.connect(lambda *_: self._refresh_cycle_prompt())
         translator().language_changed.connect(self._on_language_changed)
         self._refresh_run_button()
 
@@ -530,7 +533,7 @@ class MonitorTab(QWidget):
         if self._kinds_shown:
             parts.append(inspection_title(self._kinds_shown))
         relay = self._ctx.relay
-        if self._ctx.settings["relay_enabled"]:
+        if relay.enabled:
             color = "#7ee08a" if relay.connected else "#ff5a4a"
             parts.append(f'<span style="color:{color};">Relay {"●" if relay.connected else "○"}</span>')
         if self._tower_lost:
@@ -554,6 +557,8 @@ class MonitorTab(QWidget):
             self._reset_judgement()
             self._ctx.tower.update_state("YELLOW")
             self.video_label.set_overlay_text(
+                "CAMERA DISCONNECTED\nCheck the LAN cable / IP — reconnecting automatically"
+                if self._ctx.worker.camera_source else
                 "CAMERA DISCONNECTED\nCheck the USB cable — reconnecting automatically")
         self._refresh_run_button()
 
@@ -615,12 +620,15 @@ class MonitorTab(QWidget):
         self._update_judgement_banner(state)
         self._ctx.tower.update_state(state)
         self._ctx.relay.update_state(state, short_name_ng=self._short_name_ng)
+        self._ctx.result_changed.emit(state)
         self._refresh_cycle_prompt()
 
     def _refresh_cycle_prompt(self) -> None:
-        cycle, relay = self._latch, self._ctx.relay
-        self.confirm_button.setVisible(cycle.awaiting_confirm)
-        if cycle.awaiting_confirm:
+        cycle, relay, face = self._latch, self._ctx.relay, self._ctx.face
+        self.confirm_button.setVisible(cycle.awaiting_confirm and face.button_allowed)
+        if cycle.awaiting_confirm and face.enabled:
+            text = "NG: scan face to reset" if face.connected else "NG: scan face to reset (scanner offline)"
+        elif cycle.awaiting_confirm:
             text = "NG: confirm to continue"
         elif relay.has_input("trigger") and self._ctx.worker.isRunning() and not self._preview:
             text = "Judging…" if cycle.armed else "Waiting for trigger"
@@ -643,9 +651,22 @@ class MonitorTab(QWidget):
 
     @Slot()
     def confirm_ng(self) -> None:
+        if not self._ctx.face.button_allowed and self.sender() is self.confirm_button:
+            return  # face scan required (the button is hidden; belt and braces)
         if self._latch.confirm():
             self._ctx.status.emit("NG confirmed.")
             self._show_state("YELLOW")
+
+    def _face_reset(self, scan) -> None:
+        """An allowed face at the scanner: clear the NG, and log who did it."""
+        if not self._latch.confirm():
+            return
+        try:
+            log_ng_reset(self._ctx.station, self._ctx.current_part_no, scan.user_id, scan.name)
+        except OSError:
+            pass  # the reset counts even if the log can't be written
+        self._ctx.status.emit(f"NG reset by {scan.who}.")
+        self._show_state("YELLOW")
 
     @Slot(bool)
     def _on_buzzer_enabled_changed(self, enabled: bool) -> None:
@@ -849,15 +870,18 @@ class MonitorTab(QWidget):
         if ctx.training_active:
             ctx.status.emit("Training in progress. Wait for it to finish.")
             return False
-        if ctx.camera_index is None:
+        source = ctx.camera_source
+        if not source and ctx.camera_index is None:
             ctx.camera_scan_requested.emit()  # maybe plugged in since boot
-        if ctx.camera_index is None:
+        if not source and ctx.camera_index is None:
             ctx.status.emit("No camera found — check the USB cable.")
             return False
         if not keep_preview:
             self._preview = False
         self._live = False
-        ctx.worker.set_camera_index(int(ctx.camera_index))
+        ctx.worker.set_camera_source(source, ctx.settings["camera_rtsp_transport"])
+        if not source:
+            ctx.worker.set_camera_index(int(ctx.camera_index))
         self._reset_judgement()
         ctx.worker.start()
         self._refresh_run_button()
@@ -875,6 +899,7 @@ class MonitorTab(QWidget):
             self._ctx.worker.stop()
         self._ctx.tower.shutdown()
         self._ctx.relay.update_state(None)
+        self._ctx.result_changed.emit(None)
         self._reset_judgement()
         self._refresh_run_button()
 
@@ -1106,7 +1131,7 @@ class MonitorTab(QWidget):
                 yolo_state = gauge_state(self._gauge_reading)
             state, counted = self._latch.update(
                 self._raw_state(detections, tool_results, yolo_state), self._ctx.settings["state_hold_ms"],
-                trigger_mode=relay.has_input("trigger"), confirm_ng=relay.has_input("confirm_ng"),
+                trigger_mode=relay.has_input("trigger"), confirm_ng=relay.has_input("confirm_ng") or self._ctx.face.enabled,
                 pending=(bool(detections) and any(m["ok"] is None for m in marks))
                 or (filters.by_gauge and not self._gauge_reading.read))
             if counted:
@@ -1319,6 +1344,8 @@ class MonitorTab(QWidget):
 
     def _save_ng_image(self, pixmap: QPixmap, tag: str = "") -> None:
         max_bytes = int(self._ctx.settings["ng_log_max_gb"] * 1024 ** 3)
+        if self._ctx.station > 1:  # both stations may run the same job
+            tag = "_".join(t for t in (f"S{self._ctx.station}", tag) if t)
         try:
             deleted = save_ng_image(pixmap, self._ctx.current_part_no or NO_PART_NAME, max_bytes, tag)
         except OSError as exc:

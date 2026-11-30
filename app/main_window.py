@@ -9,6 +9,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMessageBox,
+    QSizePolicy,
+    QStackedWidget,
     QTabWidget,
     QToolButton,
     QVBoxLayout,
@@ -25,6 +27,8 @@ from .tabs.settings_tab import SettingsTab
 from .tabs.tools_tab import ToolsTab
 from .tabs.train_tab import TrainTab
 from .i18n import LANGUAGES, tr, translator
+from .paths import MAX_STATIONS
+from .theme import NG_RED, OK_GREEN, STANDBY_YELLOW
 from .theme import DARK_INDUSTRIAL_QSS, HintWrapper, badge_icon, make_flag_icon, make_icon
 from .widgets.barcode_scan import BarcodeScanDialog
 from .widgets.image_viewer import ImageOverlay
@@ -34,17 +38,19 @@ class MainWindow(QWidget):
     """Hosts the tabs and the flows that span several of them (switching
     jobs, barcode scanning, shutdown). Per-tab behaviour lives in app/tabs."""
 
-    def __init__(self) -> None:
+    def __init__(self, station: int = 1, relay=None, face=None) -> None:
+        """station / relay / face: see AppContext (several stations share
+        station 1's relay board and face scanner)."""
         super().__init__()
         self.setWindowTitle("YOLO Object Detection Concept")
-        self.ctx = AppContext(self)
+        self.ctx = AppContext(self, station=station, relay=relay, face=face)
         self._barcode_dialog: Optional[BarcodeScanDialog] = None
 
         # Status messages are shown in the chosen language (i18n patterns).
         self.status_label = QLabel("Ready")
         self.status_label.setProperty("_i18n_skip", True)
         self._status_text = "Ready"
-        for signal in (self.ctx.status, self.ctx.worker.status, self.ctx.tower.message):
+        for signal in (self.ctx.status, self.ctx.worker.status, self.ctx.tower.message, self.ctx.face.message):
             signal.connect(self._show_status)
 
         self.monitor_tab = MonitorTab(self.ctx)
@@ -94,7 +100,11 @@ class MainWindow(QWidget):
 
         self.settings_tab.scan_cameras()
         self.ctx.tower.connect_device()
-        self.ctx.relay.restart()
+        if self.ctx.owns_relay:
+            self.ctx.relay.restart()
+        if self.ctx.owns_face:
+            self.ctx.face.connection_changed.connect(lambda _ok, text: self._show_status(text))
+            self.ctx.face.restart()
         self._trim_ng_log()
         self._auto_load_last_config()
 
@@ -147,7 +157,7 @@ class MainWindow(QWidget):
 
     def _auto_load_last_config(self) -> None:
         self._last_job_loaded = False
-        part_no = jobs.read_last_part()
+        part_no = jobs.read_last_part(self.ctx.last_part_file)
         if part_no is None:
             return
         config = jobs.load_part_config(part_no)
@@ -340,14 +350,113 @@ class MainWindow(QWidget):
         if not self.confirm_unsaved():
             event.ignore()
             return
+        self.shutdown()
+        super().closeEvent(event)
+
+    def shutdown(self) -> None:
+        """Stops this station: camera, outputs, background threads."""
         self.gauge_data_tab.shutdown()
         self.stop_stream()
-        self.ctx.relay.shutdown()  # outputs off, poll thread stopped
+        if self.ctx.owns_relay:
+            self.ctx.relay.shutdown()  # outputs off, poll thread stopped
+        if self.ctx.owns_face:
+            self.ctx.face.shutdown()
         # Must fully join: destroying a QThread that's still running aborts
         # the whole process ("QThread: Destroyed while thread is still running").
         self.ctx.worker.wait()
         if self._barcode_dialog is not None:
             self._barcode_dialog.close()
+
+
+STATE_LOOK = {  # held state -> (station bar text, background, text colour)
+    "GREEN": ("OK", OK_GREEN, "#ffffff"), "RED": ("NG", NG_RED, "#ffffff"),
+    "YELLOW": ("STANDBY", STANDBY_YELLOW, "#1a1a1a"), None: ("—", "#3a4048", "#c8ced6")}
+
+
+class StationsWindow(QWidget):
+    """Several stations (one camera, job and result each) in one window: a
+    bar of station buttons on top, each showing that station's live result,
+    and the chosen station's full page below. Every station keeps running
+    while its page is hidden."""
+
+    def __init__(self, first: "MainWindow", stations: int) -> None:
+        super().__init__()
+        self.setWindowTitle("UniversalV1")
+        relay, face = first.ctx.relay_controller, first.ctx.face
+        self.pages = [first] + [MainWindow(station=n, relay=relay, face=face) for n in range(2, stations + 1)]
+        self.ctx = first.ctx  # language etc. come from station 1
+        self.stack = QStackedWidget()
+        bar = QHBoxLayout()
+        bar.setContentsMargins(6, 4, 6, 0)
+        bar.setSpacing(6)
+        self.group = QButtonGroup(self)
+        self.buttons = []
+        for i, page in enumerate(self.pages):
+            self.stack.addWidget(page)
+            button = QToolButton()
+            button.setCheckable(True)
+            button.setProperty("_i18n_skip", True)
+            button.setMinimumHeight(44)
+            button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            button.clicked.connect(lambda _=False, n=i: self.show_station(n))
+            self.group.addButton(button)
+            bar.addWidget(button)
+            self.buttons.append(button)
+            page.ctx.result_changed.connect(lambda state, n=i: self._show_result(n, state))
+            page.ctx.worker.camera_connected.connect(lambda ok, n=i: self._show_camera(n, ok))
+            self._show_result(i, None)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addLayout(bar)
+        layout.addWidget(self.stack, 1)
+        self.show_station(0)
+
+    def show_station(self, n: int) -> None:
+        self.stack.setCurrentIndex(n)
+        self.ctx.face.current_station = self.pages[n].ctx.station  # a face scan resets this one first
+        self.buttons[n].setChecked(True)
+        for i, button in enumerate(self.buttons):
+            self._style(i)
+
+    def _show_result(self, n: int, state) -> None:
+        self.buttons[n].setProperty("state", state)
+        self._style(n)
+
+    def _show_camera(self, n: int, ok: bool) -> None:
+        self.buttons[n].setProperty("camera_lost", not ok)
+        self._style(n)
+
+    def _style(self, n: int) -> None:
+        button, page = self.buttons[n], self.pages[n]
+        state = button.property("state")
+        text, bg, fg = STATE_LOOK.get(state, STATE_LOOK[None])
+        if button.property("camera_lost"):
+            text, bg, fg = tr("NO CAMERA"), NG_RED, "#ffffff"
+        else:
+            text = tr(text)
+        button.setText(f"{page.ctx.station_name}   ●  {text}")
+        border = "#ffffff" if button.isChecked() else "transparent"
+        button.setStyleSheet(
+            f"QToolButton {{ background: {bg}; color: {fg}; border: 3px solid {border}; border-radius: 8px;"
+            f" font-size: 15pt; font-weight: 800; padding: 4px 12px; }}")
+
+    def set_language(self, code: str) -> None:
+        for page in self.pages:
+            page.set_language(code)
+        for i in range(len(self.buttons)):
+            self._style(i)
+
+    def auto_start(self) -> None:
+        for page in self.pages:
+            page.auto_start()
+
+    def closeEvent(self, event) -> None:
+        if not all(page.confirm_unsaved() for page in self.pages):
+            event.ignore()
+            return
+        for page in reversed(self.pages):  # station 1 last: it owns the relay board
+            page.shutdown()
         super().closeEvent(event)
 
 
@@ -380,6 +489,9 @@ def main() -> None:
     hints = HintWrapper(app)
     app.installEventFilter(hints)
     window = MainWindow()
+    stations = max(1, min(MAX_STATIONS, int(window.ctx.settings["stations"])))
+    if stations > 1:
+        window = StationsWindow(window, stations)
     window.resize(1050, 720)
     window.set_language(window.ctx.settings["language"])
     window.showFullScreen()

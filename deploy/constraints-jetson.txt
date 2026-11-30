@@ -14,6 +14,7 @@ cycler==0.12.1
 filelock==4.2.4
 fonttools==4.67.0
 fsspec==2026.9.0
+future==1.0.0
 h11==0.16.0
 hidapi==0.15.0
 httpcore==1.0.9
@@ -58,6 +59,7 @@ pytesseract==0.3.13
 python-dateutil==3.0.0
 PyYAML==6.0.3
 pyzbar==0.1.9
+pyzk==0.9
 requests==2.34.2
 setuptools==84.2.1
 shiboken6==6.12.0
@@ -69,7 +71,7 @@ torchvision==0.29.1
 triton==3.8.0
 typing_extensions==4.16.0
 tzdata==2026.5
-ultralytics==8.4.189
 ultralytics-platform==0.1.94
 ultralytics-thop==2.2.3
+ultralytics==8.4.189
 urllib3==2.8.0

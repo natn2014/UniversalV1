@@ -105,6 +105,8 @@ TH = {
     "Image Processing": "ประมวลผลภาพ",
     "CAMERA DISCONNECTED\nCheck the USB cable — reconnecting automatically":
         "กล้องหลุดการเชื่อมต่อ\nตรวจสาย USB — กำลังเชื่อมต่อใหม่อัตโนมัติ",
+    "CAMERA DISCONNECTED\nCheck the LAN cable / IP — reconnecting automatically":
+        "กล้องหลุดการเชื่อมต่อ\nตรวจสาย LAN / IP — กำลังเชื่อมต่อใหม่อัตโนมัติ",
     "Camera not available\n(see the status bar)": "ใช้กล้องไม่ได้\n(ดูแถบสถานะ)",
     "Save the current image (and its AI boxes as labels) for training.": "เก็บภาพปัจจุบัน (และกรอบ AI เป็น label) ไว้เทรน",
     "Turn the NG buzzer on or off.": "เปิด/ปิดเสียงเตือน NG",
@@ -718,11 +720,88 @@ TH = {
     "Seconds without a part before a half-checked part is forgotten (the next part starts fresh).":
         "จำนวนวินาทีที่ไม่พบชิ้นงานก่อนล้างผลที่ตรวจไปครึ่งเดียว (ชิ้นถัดไปเริ่มใหม่)",
     "Choose Pose Model": "เลือกโมเดล Pose",
+    # --- Stations, IP / CCTV cameras ----------------------------------------
+    "Source:": "แหล่งภาพ:",
+    "USB camera plugged into this computer, or an IP / CCTV camera on the LAN (RTSP).":
+        "กล้อง USB ที่ต่อกับเครื่องนี้ หรือกล้อง IP / CCTV ในวง LAN (RTSP)",
+    "USB camera": "กล้อง USB",
+    "IP camera (Dahua / Imou)": "กล้อง IP (Dahua / Imou)",
+    "IP camera (RTSP address)": "กล้อง IP (ที่อยู่ RTSP)",
+    "Main stream (full size)": "สตรีมหลัก (ภาพเต็ม)",
+    "Sub stream (small)": "สตรีมรอง (ภาพเล็ก)",
+    "The camera's fixed IP on the LAN (set in its web page).": "IP คงที่ของกล้องในวง LAN (ตั้งในหน้าเว็บของกล้อง)",
+    "User:": "ผู้ใช้:",
+    "Password:": "รหัสผ่าน:",
+    "Channel:": "ช่อง:",
+    "1 for a camera; the NVR input for a recorder.": "กล้องเดี่ยวใช้ 1; ถ้าผ่านเครื่องบันทึก (NVR) ใช้ช่องของกล้องนั้น",
+    "Stream:": "สตรีม:",
+    "Main stream: full size, needed to see small parts.": "สตรีมหลัก: ภาพเต็ม จำเป็นสำหรับชิ้นส่วนเล็ก",
+    "Full RTSP address of any ONVIF / RTSP camera.": "ที่อยู่ RTSP เต็มของกล้อง ONVIF / RTSP ยี่ห้อใดก็ได้",
+    "Can't connect: check the IP, user / password and that the camera is on the LAN.":
+        "เชื่อมต่อไม่ได้: ตรวจ IP, ผู้ใช้ / รหัสผ่าน และกล้องต่อวง LAN อยู่",
+    "Connected but no picture: check the channel / stream.": "เชื่อมต่อได้แต่ไม่มีภาพ: ตรวจช่อง / สตรีม",
+    "Enter the camera's IP address (or RTSP address) first.": "ใส่ IP ของกล้อง (หรือที่อยู่ RTSP) ก่อน",
+    "Camera IP Address": "IP ของกล้อง",
+    "Camera User": "ผู้ใช้กล้อง",
+    "Camera Password": "รหัสผ่านกล้อง",
+    "Camera Channel": "ช่องกล้อง",
+    "RTSP Address": "ที่อยู่ RTSP",
+    "Tower:": "ไฟทาวเวอร์:",
+    "With one tower per station, pick this station's. The USB port decides which is which, so keep each in its own port.":
+        "ถ้ามีไฟทาวเวอร์สถานีละตัว เลือกตัวของสถานีนี้ ระบบแยกตามพอร์ต USB จึงต้องเสียบพอร์ตเดิมเสมอ",
+    "Scan": "ค้นหา",
+    "First tower found": "ตัวแรกที่พบ",
+    "NO CAMERA": "ไม่มีกล้อง",
+    "Camera disconnected — check the LAN cable / IP. Reconnecting...": "กล้องหลุด — ตรวจสาย LAN / IP กำลังเชื่อมต่อใหม่...",
+    # Face scanner (ZKTeco) NG reset
+    "Face Scanner (NG reset)": "เครื่องสแกนหน้า (รีเซ็ต NG)",
+    "An NG stays on until an allowed person shows their face at the ZKTeco scanner (e.g. SpeedFace-V3L). The scan resets the station on screen, or the only one with an NG. Each reset is written to ng_logs/ng_resets.csv.":
+        "NG จะค้างอยู่จนกว่าผู้มีสิทธิ์สแกนหน้าที่เครื่อง ZKTeco (เช่น SpeedFace-V3L) การสแกนจะรีเซ็ตสถานีที่แสดงบนจอ หรือสถานีเดียวที่เป็น NG ทุกการรีเซ็ตบันทึกใน ng_logs/ng_resets.csv",
+    "Reset NG with the face scanner": "รีเซ็ต NG ด้วยเครื่องสแกนหน้า",
+    "ADMS push (the scanner sends to this PC)": "ADMS push (เครื่องสแกนส่งมาที่เครื่องนี้)",
+    "TCP/IP SDK, port 4370 (pyzk)": "TCP/IP SDK พอร์ต 4370 (pyzk)",
+    "Connection:": "การเชื่อมต่อ:",
+    "ADMS push: set on the scanner, COMM > Cloud Server Setting (server = this PC's IP, the port below, HTTPS off). SDK: the app connects to the scanner's IP on port 4370 (needs pyzk).":
+        "ADMS push: ตั้งที่เครื่องสแกน COMM > Cloud Server Setting (เซิร์ฟเวอร์ = IP ของเครื่องนี้ พอร์ตด้านล่าง ปิด HTTPS) SDK: โปรแกรมเชื่อมต่อไปที่ IP ของเครื่องสแกน พอร์ต 4370 (ต้องมี pyzk)",
+    "Push port:": "พอร์ต push:",
+    "The port typed into the scanner's Cloud Server Setting.": "พอร์ตที่ตั้งไว้ใน Cloud Server Setting ของเครื่องสแกน",
+    "Scanner IP:": "IP เครื่องสแกน:",
+    "COMM > Ethernet on the scanner.": "COMM > Ethernet ที่เครื่องสแกน",
+    "4370 unless changed on the scanner.": "4370 ถ้าไม่ได้เปลี่ยนที่เครื่องสแกน",
+    "Comm key:": "Comm key:",
+    "COMM > Comm Key on the scanner, 0 = none.": "COMM > Comm Key ที่เครื่องสแกน 0 = ไม่มี",
+    "Allowed IDs:": "ID ที่มีสิทธิ์:",
+    "User IDs (as enrolled on the scanner) who may reset an NG. Empty = anyone the scanner recognises.":
+        "ID ผู้ใช้ (ตามที่ลงทะเบียนในเครื่องสแกน) ที่รีเซ็ต NG ได้ ว่าง = ทุกคนที่เครื่องสแกนจำหน้าได้",
+    "Confirm NG button on screen works too": "ปุ่มยืนยัน NG บนจอใช้ได้ด้วย",
+    "Face Scanner Push Port": "พอร์ต push เครื่องสแกนหน้า",
+    "Face Scanner IP Address": "IP เครื่องสแกนหน้า",
+    "Face Scanner Port": "พอร์ตเครื่องสแกนหน้า",
+    "Face Scanner Comm Key": "Comm Key เครื่องสแกนหน้า",
+    "User IDs Allowed to Reset NG": "ID ผู้ใช้ที่รีเซ็ต NG ได้",
+    "NG: scan face to reset": "NG: สแกนหน้าเพื่อรีเซ็ต",
+    "NG: scan face to reset (scanner offline)": "NG: สแกนหน้าเพื่อรีเซ็ต (เครื่องสแกนไม่เชื่อมต่อ)",
+    "Face scanner: off": "เครื่องสแกนหน้า: ปิด",
+    "Face scanner: set its IP address.": "เครื่องสแกนหน้า: ใส่ IP ของเครื่อง",
+    "Face scanner: pyzk is not installed (pip install pyzk), or use ADMS push.":
+        "เครื่องสแกนหน้า: ยังไม่ได้ติดตั้ง pyzk (pip install pyzk) หรือใช้ ADMS push",
+    "The face scanner is shared by all stations. Set it up on Station 1.": "เครื่องสแกนหน้าใช้ร่วมกันทุกสถานี ตั้งค่าที่สถานี 1",
+    "On the scanner: COMM > Cloud Server Setting > Server address {}, port {}.":
+        "ที่เครื่องสแกน: COMM > Cloud Server Setting > Server address {} พอร์ต {}",
+    "Last reset: {}": "รีเซ็ตล่าสุด: {}",
 }
 
 # Strings with values in them: {} is kept as is (a part number, a count...)
 # and translated itself when it is in TH.
 FORMATS = {
+    "Connecting to {}...": "กำลังเชื่อมต่อ {}...",
+    "Tower {} (USB {})": "ไฟทาวเวอร์ {} (USB {})",
+    "Not plugged in (USB {})": "ไม่ได้เสียบ (USB {})",
+    "Waiting for camera {}... check the LAN cable / IP.": "รอกล้อง {}... ตรวจสาย LAN / IP",
+    "Station {}: {}": "สถานี {}: {}",
+    "Station {}": "สถานี {}",
+    "The relay board is shared by all stations. Set it up on Station 1: Settings > Relay I/O, with the \"Station {}: OK / NG\" roles for this station.":
+        "บอร์ดรีเลย์ใช้ร่วมกันทุกสถานี ตั้งค่าที่สถานี 1: ตั้งค่า > Relay I/O โดยเลือกหน้าที่ \"Station {}: OK / NG\" ให้สถานีนี้",
     "Box Summary ({})": "สรุปตามกล่อง ({})",
     "Readings: {}   ·   Box now: {}": "จำนวนค่า: {}   ·   กล่องปัจจุบัน: {}",
     "Gauge data: {}": "ข้อมูลเกจ: {}",
@@ -837,6 +916,21 @@ FORMATS = {
     "Free memory {} MB: training with batch {} instead of {}.": "หน่วยความจำว่าง {} MB: เทรนด้วย batch {} แทน {}",
     "Starting from {} (downloaded once if missing)...": "เริ่มจาก {} (ดาวน์โหลดครั้งเดียวถ้ายังไม่มี)...",
     "Keypoint name \"{}\" must be one word.": "ชื่อจุดสำคัญ \"{}\" ต้องเป็นคำเดียว",
+    "Face scanner: can't listen on port {} ({})": "เครื่องสแกนหน้า: เปิดพอร์ต {} ไม่ได้ ({})",
+    "Face scanner: waiting for the scanner on port {}...": "เครื่องสแกนหน้า: รอเครื่องสแกนที่พอร์ต {}...",
+    "Face scanner: connected ({}, {})": "เครื่องสแกนหน้า: เชื่อมต่อแล้ว ({}, {})",
+    "Face scanner: connected ({})": "เครื่องสแกนหน้า: เชื่อมต่อแล้ว ({})",
+    "Face scanner: no contact from {}. Check the LAN cable / its Cloud Server setting.":
+        "เครื่องสแกนหน้า: ไม่มีสัญญาณจาก {} ตรวจสาย LAN / Cloud Server Setting ของเครื่อง",
+    "Face scanner: connecting to {}:{}...": "เครื่องสแกนหน้า: กำลังเชื่อมต่อ {}:{}...",
+    "Face scanner: no connection to {} ({}). Retrying...": "เครื่องสแกนหน้า: เชื่อมต่อ {} ไม่ได้ ({}) กำลังลองใหม่...",
+    "Face scan of {} ignored: the scanner's clock is {} s off. Set its date / time.":
+        "ไม่นับการสแกนของ {}: นาฬิกาเครื่องสแกนคลาดไป {} วินาที ตั้งวันที่ / เวลาของเครื่อง",
+    "{} is not allowed to reset NG.": "{} ไม่มีสิทธิ์รีเซ็ต NG",
+    "Face scan: {}. No NG to reset.": "สแกนหน้า: {} ไม่มี NG ให้รีเซ็ต",
+    "Face scan: {}. Several stations are NG: show the one to reset, then scan again.":
+        "สแกนหน้า: {} มีหลายสถานีเป็น NG: เลือกสถานีที่จะรีเซ็ตบนจอ แล้วสแกนอีกครั้ง",
+    "NG reset by {}.": "รีเซ็ต NG โดย {}",
 }
 
 

@@ -27,6 +27,30 @@ CHANNELS = range(1, 9)
 DI_ROLES = (("none", "Not used"), ("trigger", "Trigger"), ("confirm_ng", "Confirm NG"))
 DO_ROLES = (("none", "Not used"), ("ok", "OK"), ("ng", "NG"), ("ng_short_name", "NG: short name"))
 PROTOCOLS = (("rtu_tcp", "Modbus RTU over TCP"), ("tcp", "Modbus TCP"))
+
+
+def station_role(role: str, station: int) -> str:
+    """Role name for a station: station 1 keeps the plain name ("ok"), the
+    others get "@n" ("ok@2"), so one board serves several stations."""
+    return role if station <= 1 or role == "none" else f"{role}@{station}"
+
+
+def split_role(role: str):
+    """"ok@2" -> ("ok", 2); "ok" -> ("ok", 1)."""
+    base, _, station = role.partition("@")
+    return base, int(station) if station.isdigit() else 1
+
+
+def roles_for(roles, stations: int):
+    """The role choices for a board shared by `stations` stations."""
+    if stations <= 1:
+        return roles
+    out = [(v, f"Station 1: {label}" if v != "none" else label) for v, label in roles]
+    for n in range(2, stations + 1):
+        out += [(station_role(v, n), f"Station {n}: {label}") for v, label in roles if v != "none"]
+    return tuple(out)
+
+
 POLL_S = 0.05
 RECONNECT_S = 3.0
 
@@ -228,7 +252,7 @@ class RelayIOController(QObject):
         self.di = 0
         self.do = 0
         self._wanted: Dict[int, bool] = {}
-        self._state: Optional[tuple] = None  # (state, short_name_ng) last driven
+        self._state: Dict[int, tuple] = {}  # station -> (state, short_name_ng) last driven
         self._reported.connect(self._on_reported)
         settings.changed.connect(self._on_settings_changed)
 
@@ -239,6 +263,10 @@ class RelayIOController(QObject):
 
     def do_role(self, channel: int) -> str:
         return self._settings["relay_do_roles"].get(str(channel), "none")
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self._settings["relay_enabled"])
 
     def has_input(self, role: str) -> bool:
         """A DI has this role and the relay is in use (not necessarily connected)."""
@@ -256,11 +284,9 @@ class RelayIOController(QObject):
             self._redrive()
 
     def _redrive(self) -> None:
-        last, self._state = self._state, None
-        if last is not None:
-            self.update_state(*last)
-        else:
-            self.update_state(None)
+        last, self._state = self._state, {}
+        for station, (state, short_name_ng) in (last or {1: (None, False)}).items():
+            self.update_state(state, short_name_ng, station=station)
 
     # --- Connection -----------------------------------------------------
 
@@ -313,18 +339,18 @@ class RelayIOController(QObject):
         if self._thread is not None:
             self._thread.writes.put((channel, on))
 
-    def update_state(self, state: Optional[str], short_name_ng: bool = False) -> None:
+    def update_state(self, state: Optional[str], short_name_ng: bool = False, station: int = 1) -> None:
         """OK DOs on while GREEN, NG DOs on while RED, "NG: short name" DOs on
         while RED because the short name read wrong with every other required
         mark OK (or a pulse of relay_do_pulse_ms when it is above 0)."""
         short_name_ng = short_name_ng and state == "RED"
-        if (state, short_name_ng) == self._state:
+        if (state, short_name_ng) == self._state.get(station):
             return
-        self._state = (state, short_name_ng)
+        self._state[station] = (state, short_name_ng)
         pulse = self._settings["relay_do_pulse_ms"]
         for channel in CHANNELS:
-            role = self.do_role(channel)
-            if role == "none":
+            role, role_station = split_role(self.do_role(channel))
+            if role == "none" or role_station != station:
                 continue
             on = ((role == "ok" and state == "GREEN") or (role == "ng" and state == "RED")
                   or (role == "ng_short_name" and short_name_ng))
@@ -345,3 +371,32 @@ class RelayIOController(QObject):
 
     def shutdown(self) -> None:
         self.stop()
+
+
+class RelayStation(QObject):
+    """One station's view of a shared RelayIOController, with the same API
+    the Monitor uses: roles are the plain names ("trigger", "ok") and are
+    mapped to this station's "@n" roles on the board."""
+
+    input_pressed = Signal(str)
+
+    def __init__(self, controller: RelayIOController, station: int) -> None:
+        super().__init__(controller)
+        self.controller, self.station = controller, station
+        controller.input_pressed.connect(self._on_input)
+
+    def _on_input(self, role: str) -> None:
+        base, station = split_role(role)
+        if station == self.station:
+            self.input_pressed.emit(base)
+
+    def has_input(self, role: str) -> bool:
+        return self.controller.has_input(station_role(role, self.station))
+
+    def update_state(self, state: Optional[str], short_name_ng: bool = False) -> None:
+        self.controller.update_state(state, short_name_ng, station=self.station)
+
+    def __getattr__(self, name):  # connected, text, di, do, signals, write, test_pulse, ...
+        if name == "controller":
+            raise AttributeError(name)
+        return getattr(self.controller, name)

@@ -5,7 +5,9 @@ __pycache__/
 
 # Runtime data written by the app (per machine, not source)
 app_settings.json
+app_settings_s*.json
 part_configs/.last_part
+part_configs/.last_part_s*
 ng_logs/
 gauge_logs/
 captures/
@@ -17,3 +19,6 @@ datasets/
 
 # Runtime logs (deploy/run_app.sh, deploy/install.sh)
 logs/
+
+# TensorRT engines are built on each Jetson (tools/export_trt.py)
+weights/*.engine

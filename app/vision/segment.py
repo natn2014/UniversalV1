@@ -16,6 +16,7 @@ one good side the result waits (STANDBY, "turn over"); a back with a wrong
 count is NG at once. `expected_side` is not used then.
 """
 
+import json
 import threading
 import time
 from typing import Any, Dict, List, Optional, Protocol, Tuple
@@ -85,6 +86,22 @@ def _train_imgsz(model) -> Optional[int]:
     return int(size) if size else None
 
 
+def _engine_imgsz(path) -> Optional[int]:
+    """Image size a TensorRT .engine was exported at (Ultralytics writes a
+    length-prefixed JSON header before the engine bytes)."""
+    try:
+        with open(path, "rb") as f:
+            n = int.from_bytes(f.read(4), byteorder="little")
+            if not 0 < n < 1_000_000:
+                return None
+            size = json.loads(f.read(n)).get("imgsz")
+    except (OSError, ValueError):
+        return None
+    if isinstance(size, (list, tuple)):
+        size = max(size)
+    return int(size) if size else None
+
+
 def get_predictor(path) -> YoloSegPredictor:
     """One loaded model per file, shared by every Part Check tool."""
     key = str(path.resolve())
@@ -96,7 +113,8 @@ def get_predictor(path) -> YoloSegPredictor:
             model = YOLO(key, task="segment")
             if getattr(model, "task", "segment") != "segment":
                 raise RuntimeError(f"{path.name} is not a segmentation model")
-            _MODELS[key] = YoloSegPredictor(model, _train_imgsz(model))
+            imgsz = _train_imgsz(model) or (_engine_imgsz(key) if key.endswith(".engine") else None)
+            _MODELS[key] = YoloSegPredictor(model, imgsz)
         return _MODELS[key]
 
 

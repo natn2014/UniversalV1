@@ -127,3 +127,19 @@ def ng_stamp_text(thumb_path: Path) -> str:
 
 def full_image_for_thumb(thumb_path: Path) -> Path:
     return thumb_path.with_name(thumb_path.name[: -len(NG_THUMB_SUFFIX)] + ".jpg")
+
+
+RESETS_FILE = "ng_resets.csv"
+
+
+def log_ng_reset(station: int, part: str, user_id: str, name: str) -> None:
+    """One line per NG cleared by a face scan: who, when, which station / job."""
+    NG_LOGS_DIR.mkdir(parents=True, exist_ok=True)
+    path = NG_LOGS_DIR / RESETS_FILE
+    new = not path.exists()
+    clean = lambda v: str(v).replace(",", " ").replace("\n", " ")  # noqa: E731
+    with path.open("a", encoding="utf-8") as f:
+        if new:
+            f.write("time,station,job,user_id,name\n")
+        f.write(",".join([time.strftime("%Y-%m-%d %H:%M:%S"), str(station), clean(part or ""),
+                          clean(user_id), clean(name)]) + "\n")

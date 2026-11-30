@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 
 from ...context import AppContext
 from ...i18n import tr, translator
-from ...relay_io import CHANNELS, DI_ROLES, DO_ROLES, PROTOCOLS
+from ...relay_io import CHANNELS, DI_ROLES, DO_ROLES, PROTOCOLS, roles_for
 from ...theme import make_icon
 from ...widgets.layout import make_card, row, tip_label
 from ...widgets.touch_input import attach_keyboard, attach_numpad
@@ -51,7 +51,10 @@ def _ip_error(text: str) -> str:
 def make_relay_card(ctx: AppContext, parent: QWidget):
     """Settings > Relay I/O: the board's address, a role per DI / DO with live
     lamps, and a test pulse per output. Returns (card, reload)."""
+    if not ctx.owns_relay:
+        return _shared_relay_note(ctx)
     settings, relay = ctx.settings, ctx.relay
+    stations = max(1, int(settings["stations"]))
     holder = QWidget()
     holder.setObjectName("clearBox")
     holder_layout = QVBoxLayout(holder)
@@ -154,10 +157,10 @@ def make_relay_card(ctx: AppContext, parent: QWidget):
 
     di_card, _, di_lamps, di_combos = io_card(
         "Inputs (DI)", "Trigger: judge one part per pulse. Confirm NG: an NG stays on until this input "
-        "(or Confirm NG on the Monitor). Not used: ignored.", DI_ROLES, "di", False)
+        "(or Confirm NG on the Monitor). Not used: ignored.", roles_for(DI_ROLES, stations), "di", False)
     do_card, do_body, do_lamps, do_combos = io_card(
         "Outputs (DO)", "OK / NG: on while the Monitor shows that result (or a pulse, below). NG: short name: on "
-        "with NG only when every required mark is OK but the short name OCR read it wrong.", DO_ROLES, "do", True)
+        "with NG only when every required mark is OK but the short name OCR read it wrong.", roles_for(DO_ROLES, stations), "do", True)
     pulse = QSpinBox()
     pulse.setRange(0, 10000)
     attach_numpad(pulse, "DO Pulse Duration")
@@ -209,3 +212,20 @@ def make_relay_card(ctx: AppContext, parent: QWidget):
     holder.connect_button, holder.status_label, holder.pulse_spin = connect, status, pulse
     holder.di_combos, holder.do_combos, holder.di_lamps, holder.do_lamps = di_combos, do_combos, di_lamps, do_lamps
     return holder, reload
+
+
+def _shared_relay_note(ctx: AppContext):
+    """Station 2+: the one relay board is set up on Station 1's Settings."""
+    holder = QWidget()
+    holder.setObjectName("clearBox")
+    layout = QVBoxLayout(holder)
+    layout.setContentsMargins(0, 0, 0, 0)
+    card, body = make_card("Relay Board", icon="relay")
+    note = QLabel(tr("The relay board is shared by all stations. Set it up on Station 1: "
+                     "Settings > Relay I/O, with the \"Station {}: OK / NG\" roles for this station.").format(ctx.station))
+    note.setProperty("_i18n_skip", True)
+    note.setWordWrap(True)
+    body.addWidget(note)
+    layout.addWidget(card)
+    layout.addStretch(1)
+    return holder, lambda: None

@@ -18,7 +18,8 @@
 #   1  preflight      Jetson, Ubuntu 24.04, CUDA 13, Python 3.12, disk, network
 #   2  system         apt packages: Python build, Qt/X11 libs, zbar, Tesseract
 #                     (+ dev headers for tesserocr), HID, fonts with Thai
-#   3  devices        tower light udev rule; user in video / plugdev / dialout
+#   3  devices        tower light udev rule; user in video / plugdev / dialout;
+#                     firewall (ufw, if on) open for the face scanner's ADMS push
 #   4  venv           .venv with pip / setuptools / wheel
 #   5  torch          PyTorch with CUDA first, checked on the GPU, so nothing
 #                     later can pull a CPU-only or mismatched build
@@ -28,7 +29,8 @@
 #                     also deletes the shared cv2 folder, so headless is reinstalled
 #   8  pyside6        Qt for the UI
 #   9  extras         hidapi, pyzbar, pytesseract, tesserocr (built against the
-#                     system Tesseract; skipped if it can't build: pytesseract works)
+#                     system Tesseract; skipped if it can't build: pytesseract works),
+#                     pyzk (ZKTeco face scanner, SDK connection)
 #   10 verify         every import, torch on the GPU, the model files, the tests
 #   11 power          nvpmodel 25 W (MAXN SUPER trips this board's over-current
 #                     protection and reboots it); fan profile "cool", so long
@@ -50,6 +52,7 @@ TORCH_INDEX="https://pypi.org/simple"   # CUDA 13 aarch64 wheels that see the Or
 MARK_MODEL="weights/MarkV9_best.pt"     # app/paths.py MARK_MODEL_PATH
 FAN_CONF=/etc/nvfancontrol.conf
 FAN_STATUS=/var/lib/nvfancontrol/status
+FACE_PUSH_PORT_DEFAULT=8088             # app/settings.py face_push_port
 
 FROM_STEP=1
 CHECK_ONLY=0
@@ -103,6 +106,12 @@ confirm() {
 sudo_ready() { sudo -n true 2>/dev/null || sudo -v; }
 pip_install() { run "$PIP" install --no-input -c "$CONSTRAINTS" "$@"; }
 pyver() { "$PY" -c "import importlib.metadata as m; print(m.version('$1'))" 2>/dev/null || echo "-"; }
+# The face scanner's push port: from app_settings.json if it was changed there.
+face_push_port() {
+    python3 -c "import json,sys; print(int(json.load(open(sys.argv[1])).get('face_push_port', $FACE_PUSH_PORT_DEFAULT)))" \
+        "$APP_DIR/app_settings.json" 2>/dev/null || echo "$FACE_PUSH_PORT_DEFAULT"
+}
+ufw_active() { sudo -n ufw status 2>/dev/null | grep -q "^Status: active"; }
 
 # --- Steps --------------------------------------------------------------------
 
@@ -184,6 +193,20 @@ step_devices() {
         ok "$USER in video, plugdev, dialout"
     fi
     ls /dev/video* >/dev/null 2>&1 && ok "camera: $(ls /dev/video* | tr '\n' ' ')" || warn "no camera found now (plug it in before starting)"
+    # ZKTeco face scanner (ADMS push) sends its scans to this port. Only touched
+    # when the firewall is on; an inactive / missing ufw lets everything in.
+    local port
+    port=$(face_push_port)
+    if command -v ufw >/dev/null && ufw_active; then
+        if sudo -n ufw status | grep -qE "^$port/tcp +ALLOW"; then
+            ok "firewall: face scanner port $port/tcp open"
+        else
+            run sudo ufw allow "$port/tcp" comment "UniversalV1 face scanner (ZKTeco ADMS push)"
+            ok "firewall: opened $port/tcp for the face scanner"
+        fi
+    else
+        ok "firewall off: face scanner port $port/tcp reachable"
+    fi
 }
 
 step_venv() {
@@ -263,6 +286,13 @@ step_extras() {
     else
         warn "tesserocr did not build (see $LOG); OCR falls back to pytesseract (slower)"
     fi
+    # pyzk: the face scanner's TCP/IP SDK connection (port 4370). The ADMS push
+    # connection needs nothing, so a failure here is only a warning.
+    if "$PIP" install --no-input -c "$CONSTRAINTS" pyzk >>"$LOG" 2>&1; then
+        ok "pyzk $(pyver pyzk) (face scanner SDK)"
+    else
+        warn "pyzk did not install (see $LOG); the face scanner works with ADMS push only"
+    fi
 }
 
 step_verify() {
@@ -279,7 +309,13 @@ missing = [n for n, v in (("YOLO", YOLO), ("tower light driver", TowerLight), ("
 assert not missing, "not available: " + ", ".join(missing)
 import torch
 assert torch.cuda.is_available()
-print(f"imports ok, OCR engine {type(get_engine()).__name__}, GPU {torch.cuda.get_device_name(0)}")
+import app.face_scanner  # noqa: F401  (NG reset by face; push needs only the standard library)
+try:
+    import zk  # noqa: F401
+    face = "face scanner push + SDK"
+except ImportError:
+    face = "face scanner push only (no pyzk)"
+print(f"imports ok, OCR engine {type(get_engine()).__name__}, GPU {torch.cuda.get_device_name(0)}, {face}")
 EOF
     ) || die "a module is missing (see $LOG)"
     ok "$out"
@@ -388,7 +424,7 @@ step_autostart() {
 check_only() {
     echo "${BOLD}UniversalV1 install check${RESET} ($APP_DIR)"
     [ -x "$PY" ] && ok "venv ($("$PY" --version))" || warn "no venv: run ./deploy/install.sh"
-    for p in torch ultralytics opencv-python-headless PySide6 tesserocr; do
+    for p in torch ultralytics opencv-python-headless PySide6 tesserocr pyzk; do
         local v
         v=$(pyver "$p")
         [ "$v" != "-" ] && ok "$p $v" || warn "$p not installed"
@@ -396,6 +432,17 @@ check_only() {
     [ "$(pyver opencv-python)" = "-" ] && ok "no opencv-python (would break Qt)" || warn "opencv-python installed: run --from 7"
     "$PY" -c "import torch; assert torch.cuda.is_available()" 2>/dev/null && ok "torch sees the GPU" || warn "torch does not see the GPU"
     [ -f /etc/udev/rules.d/99-patlite-lr6.rules ] && ok "tower light rule" || warn "no tower light rule: run --from 3"
+    local port
+    port=$(face_push_port)
+    if ! command -v ufw >/dev/null || ! sudo -n true 2>/dev/null; then
+        ok "face scanner port $port/tcp (firewall not checked: no ufw or no passwordless sudo)"
+    elif ! ufw_active; then
+        ok "firewall off: face scanner port $port/tcp reachable"
+    elif sudo -n ufw status | grep -qE "^$port/tcp +ALLOW"; then
+        ok "firewall: face scanner port $port/tcp open"
+    else
+        warn "firewall blocks the face scanner port $port/tcp: run --from 3"
+    fi
     nvpmodel -q 2>/dev/null | head -1 | grep -q 25W && ok "power 25W" || warn "power mode: $(nvpmodel -q 2>/dev/null | head -1)"
     [ "$(fan_profile)" = "cool" ] && ok "fan profile cool" || warn "fan profile: $(fan_profile) (cool: run --from 11)"
     grep -q "^AutomaticLoginEnable=true" /etc/gdm3/custom.conf 2>/dev/null && ok "automatic login" || warn "no automatic login"

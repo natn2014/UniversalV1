@@ -85,6 +85,7 @@ The Train tab's **Training Options** set the augmentation preset, flips and epoc
   - NG alarm buzzer, with a short beep on OK.
   - A state hold time (default 1 s) stops the light and buzzer from flickering.
 - **OK / NG cycle counters:** large tiles that are saved across restarts.
+- **Face-scan NG reset (optional):** an NG stays on until an allowed person shows their face at a ZKTeco face scanner (e.g. SpeedFace-V3L) on the LAN. Each reset is logged with who did it. See [Face scanner NG reset](#face-scanner-ng-reset-zkteco).
 - **Log tab:**
   - Every NG is saved as an image, grouped by part number.
   - Thumbnails open a full-screen view with pinch-to-zoom.
@@ -128,6 +129,7 @@ python3 -m venv .venv && .venv/bin/pip install ultralytics opencv-python-headles
 | Camera | USB UVC camera (V4L2) |
 | Tower light | PATLITE LR6-USB (VID `191a`, PID `8003`) |
 | Display | 1024×768 touch panel (ILITEK multi-touch) |
+| Face scanner *(optional)* | ZKTeco SpeedFace-V3L on the LAN (PoE switch), for NG reset |
 
 ## Installation
 
@@ -143,8 +145,8 @@ Run it as the user the kiosk runs as, not with `sudo`; it asks for the sudo pass
 
 What it sets up, in this order:
 - **System packages:** zbar, Tesseract, the Qt/X11 libraries and fonts with Thai.
-- **The tower light's udev rule.**
-- **Python packages:** PyTorch with CUDA (first, checked on the GPU), OpenCV *headless*, Ultralytics, PySide6 and the OCR modules. Versions are pinned in `deploy/constraints-jetson.txt`.
+- **The tower light's udev rule**, and the face scanner's port in the firewall (only if `ufw` is on).
+- **Python packages:** PyTorch with CUDA (first, checked on the GPU), OpenCV *headless*, Ultralytics, PySide6, the OCR modules and pyzk (face scanner). Versions are pinned in `deploy/constraints-jetson.txt`.
 - **Power mode 25 W and the fan profile `cool`** (faster fan; it still follows the temperature).
 - **Start at boot:** automatic login and the `universalv1` service.
 
@@ -162,6 +164,52 @@ systemctl --user stop universalv1
 ```
 
 Choose a model and camera in **Settings**, or pick a job in **Job Change**. Inspection starts on its own when the app opens with a job (Settings > Camera > *Start inspecting when the app opens*), or press **Start** on the Monitor tab.
+
+## Face scanner NG reset (ZKTeco)
+
+When this is on, an NG stays on the Monitor, the tower light and the NG relay output until an allowed person (a supervisor or QC) shows their face at a ZKTeco face scanner, for example the SpeedFace-V3L. The operator can't clear the NG from the screen. One scanner serves every station.
+
+```
+SpeedFace-V3L ──LAN── PoE switch ──LAN── Jetson Orin Nano (UniversalV1)
+```
+
+### Installation
+
+1. **Network:**
+   - Plug the scanner into the same switch as the Jetson. The V3L needs its 12 V adapter, or a PoE splitter.
+   - On the scanner, set a fixed IP on the same subnet under **COMM > Ethernet**, e.g. `192.168.1.150`.
+2. **Enrol faces:** on the scanner, open **User Mgt > New User**. Write down each supervisor's **user ID**.
+3. **Connection:** choose one of these.
+   - **ADMS push (recommended, nothing to install):** the scanner sends each scan to the Jetson. On the scanner, open **COMM > Cloud Server Setting** and set:
+     - Server address: the Jetson's IP
+     - Port: `8088`
+     - HTTPS / domain name: off
+
+     The scanner also sets its clock from the Jetson. `./deploy/install.sh` opens the port when the firewall is on (step 3).
+   - **TCP/IP SDK:** the Jetson connects to the scanner on port 4370, using pyzk, which `./deploy/install.sh` installs (step 9).
+4. **In the app:** on Station 1, open **Settings > Relay I/O > Face Scanner (NG reset)**:
+   1. Tick **Reset NG with the face scanner**.
+   2. Pick the **Connection**. For ADMS push, the card shows the server address and port to type into the scanner. For SDK, type the scanner's IP, port `4370` and comm key (`0` = none).
+   3. Enter the **Allowed IDs**, for example `1, 5`. Leave it empty to allow anyone enrolled on the scanner.
+   4. Press **Save**.
+5. **Check:** the status line in the card turns green ("Face scanner: connected …"). With ADMS push this takes up to about 30 s after the scanner's setting is saved.
+
+### Using it
+
+| What happens | What you see |
+|---|---|
+| A part is judged NG | The Monitor holds **NG** and shows "NG: scan face to reset". The Confirm NG button is hidden. |
+| An allowed person scans their face | The station goes back to **STANDBY**. The status bar shows "NG reset by Somchai (ID 5)." |
+| A person who isn't allowed scans | "… is not allowed to reset NG." The NG stays. |
+| A face is scanned when there is no NG | "No NG to reset." |
+| The scanner is offline | The prompt says "(scanner offline)". |
+
+- **Two stations:** a scan resets the station shown on screen. If that station isn't NG, it resets the only station that is. If both are NG and neither is on screen, tap the station to reset, then scan again.
+- **Reset log:** every reset is saved to `ng_logs/ng_resets.csv` with the time, station, job, user ID and name. Open it in Excel or LibreOffice.
+- **Old scans don't count:** scans the scanner stored while it was offline, and scans older than 2 minutes, are ignored. Holding a face in front of the scanner counts once.
+- **If the scanner is broken:** nobody can clear an NG. As a fallback, tick **Confirm NG button on screen works too** in the same card, or untick the face scanner, then Save.
+
+More detail: [deploy/INSTALL.md](deploy/INSTALL.md), section "Face scanner NG reset".
 
 ## Start at boot (kiosk)
 
@@ -189,6 +237,7 @@ Only one copy of the app runs at a time: a second start says "already running" a
 | `app/vision/` | Rule-based vision tools (no Qt): position, color, brightness, measure, OCR / code, outline, pattern search, blob count; the slow-tool thread and the total judgement |
 | `app/context.py` | `AppContext`: state the tabs share (video worker, filters, current part, model, settings, tower light) |
 | `app/camera.py`, `app/tower.py`, `app/judgement.py` | Camera + YOLO worker, tower light/buzzer controller, OK/NG decision and hold-time latch |
+| `app/face_scanner.py` | ZKTeco face scanner (ADMS push server / pyzk SDK): who may reset an NG |
 | `app/jobs.py`, `app/ng_log.py`, `app/settings.py`, `app/paths.py` | Saved jobs, NG image log, `app_settings.json`, data paths |
 | `app/widgets/`, `app/theme.py` | Reusable widgets and dialogs; dark industrial stylesheet and icons |
 | `patlite_lr6.py` | PATLITE LR6-USB driver (from [TowerLightUSB](https://github.com/natn2014/TowerLightUSB)) |
@@ -214,6 +263,8 @@ Only one copy of the app runs at a time: a second start says "already running" a
 | App does not start after boot | `./deploy/install.sh --check`: automatic login and the service must both be on (`--from 12`). |
 | First Start takes about 10 s | Normal. The GPU compiles its kernels on the first inference (Orin is compute capability 8.7). |
 | Training is killed | The device ran out of RAM. Training already uses batch 8 and workers 0. Close other programs and stop the Monitor stream. |
+| Face scanner stays "waiting for the scanner" | Check the scanner's Cloud Server Setting (the Jetson's IP, port 8088, HTTPS off), the LAN cable, and the firewall (`./deploy/install.sh --check`; open it with `--from 3`). Some firmware only has the SDK: switch the connection to TCP/IP SDK. |
+| Face scan "ignored: the scanner's clock is … off" | Set the scanner's date and time (System > Date Time). With ADMS push it follows the Jetson's clock after it connects. |
 
 ---
 
@@ -279,6 +330,7 @@ Only one copy of the app runs at a time: a second start says "already running" a
   - Buzzer เตือนเมื่อ NG และเสียงบี๊บสั้นเมื่อ OK
   - มีเวลาคงสถานะ (ค่าเริ่มต้น 1 วินาที) ป้องกันไฟและเสียงกะพริบไปมา
 - **ตัวนับรอบ OK / NG:** ตัวเลขขนาดใหญ่ ค่าไม่หายเมื่อรีสตาร์ท
+- **รีเซ็ต NG ด้วยการสแกนหน้า (เลือกใช้ได้):** NG จะค้างอยู่จนกว่าผู้มีสิทธิ์สแกนหน้าที่เครื่อง ZKTeco (เช่น SpeedFace-V3L) ที่ต่อผ่าน LAN ทุกการรีเซ็ตบันทึกว่าใครเป็นผู้รีเซ็ต ดูหัวข้อ **รีเซ็ต NG ด้วยเครื่องสแกนหน้า**
 - **แท็บ Log:**
   - บันทึกภาพทุกครั้งที่เกิด NG แยกตามรหัสชิ้นงาน
   - แตะภาพย่อเพื่อดูภาพเต็มจอ และซูมด้วย 2 นิ้วได้
@@ -306,6 +358,7 @@ Only one copy of the app runs at a time: a second start says "already running" a
 | กล้อง | กล้อง USB แบบ UVC (V4L2) |
 | ไฟสัญญาณ | PATLITE LR6-USB (VID `191a`, PID `8003`) |
 | จอแสดงผล | จอสัมผัส 1024×768 (ILITEK รองรับหลายนิ้ว) |
+| เครื่องสแกนหน้า *(เลือกใช้ได้)* | ZKTeco SpeedFace-V3L ต่อ LAN (ผ่าน PoE switch) สำหรับรีเซ็ต NG |
 
 ### การติดตั้ง
 
@@ -333,6 +386,52 @@ systemctl --user stop universalv1
 .venv/bin/python main.py
 ```
 
+### รีเซ็ต NG ด้วยเครื่องสแกนหน้า (ZKTeco)
+
+เมื่อเปิดใช้งาน NG จะค้างอยู่บนหน้า Monitor ไฟสัญญาณ และเอาต์พุตรีเลย์ NG จนกว่าผู้มีสิทธิ์ (หัวหน้างานหรือ QC) จะสแกนหน้าที่เครื่อง ZKTeco เช่น SpeedFace-V3L ผู้ปฏิบัติงานไม่สามารถกดเคลียร์ NG บนจอเองได้ เครื่องสแกน 1 เครื่องใช้ได้กับทุกสถานี
+
+```
+SpeedFace-V3L ──LAN── PoE switch ──LAN── Jetson Orin Nano (UniversalV1)
+```
+
+**การติดตั้ง**
+
+1. **เครือข่าย:**
+   - เสียบเครื่องสแกนเข้า switch ตัวเดียวกับ Jetson (V3L ใช้อะแดปเตอร์ 12 V หรือ PoE splitter)
+   - ตั้ง IP คงที่ในวงเดียวกันที่เครื่องสแกน เมนู **COMM > Ethernet** เช่น `192.168.1.150`
+2. **ลงทะเบียนหน้า:** ที่เครื่องสแกน เมนู **User Mgt > New User** จด **User ID** ของหัวหน้างานแต่ละคนไว้
+3. **การเชื่อมต่อ:** เลือกแบบใดแบบหนึ่ง
+   - **ADMS push (แนะนำ ไม่ต้องติดตั้งเพิ่ม):** เครื่องสแกนส่งผลการสแกนมาที่ Jetson ที่เครื่องสแกน เมนู **COMM > Cloud Server Setting** ตั้งค่า:
+     - Server address: IP ของ Jetson
+     - Port: `8088`
+     - HTTPS / domain name: ปิด
+
+     เครื่องสแกนจะตั้งเวลาตาม Jetson ด้วย `./deploy/install.sh` จะเปิดพอร์ตให้เองถ้า firewall เปิดอยู่ (ขั้นที่ 3)
+   - **TCP/IP SDK:** Jetson เชื่อมต่อไปที่เครื่องสแกนพอร์ต 4370 ด้วย pyzk ซึ่ง `./deploy/install.sh` ติดตั้งให้แล้ว (ขั้นที่ 9)
+4. **ในโปรแกรม:** ที่สถานี 1 ไปที่ **ตั้งค่า > รีเลย์ I/O > เครื่องสแกนหน้า (รีเซ็ต NG)**
+   1. ติ๊ก **รีเซ็ต NG ด้วยเครื่องสแกนหน้า**
+   2. เลือก **การเชื่อมต่อ** ถ้าเป็น ADMS push การ์ดจะแสดง Server address และพอร์ตที่ต้องใส่ในเครื่องสแกน ถ้าเป็น SDK ให้ใส่ IP ของเครื่องสแกน พอร์ต `4370` และ Comm key (`0` = ไม่มี)
+   3. ใส่ **ID ที่มีสิทธิ์** เช่น `1, 5` (ว่าง = ทุกคนที่ลงทะเบียนในเครื่องสแกน)
+   4. กด **บันทึก**
+5. **ตรวจสอบ:** บรรทัดสถานะในการ์ดเป็นสีเขียว ("เครื่องสแกนหน้า: เชื่อมต่อแล้ว …") แบบ ADMS push อาจใช้เวลาประมาณ 30 วินาทีหลังบันทึกค่าที่เครื่องสแกน
+
+**การใช้งาน**
+
+| เหตุการณ์ | สิ่งที่เห็น |
+|---|---|
+| ชิ้นงานเป็น NG | หน้า Monitor ค้าง **NG** และขึ้น "NG: สแกนหน้าเพื่อรีเซ็ต" ปุ่มยืนยัน NG จะถูกซ่อน |
+| ผู้มีสิทธิ์สแกนหน้า | สถานีกลับเป็น **STANDBY** แถบสถานะขึ้น "รีเซ็ต NG โดย Somchai (ID 5)" |
+| ผู้ไม่มีสิทธิ์สแกน | "… ไม่มีสิทธิ์รีเซ็ต NG" และ NG ยังค้างอยู่ |
+| สแกนตอนไม่มี NG | "ไม่มี NG ให้รีเซ็ต" |
+| เครื่องสแกนไม่เชื่อมต่อ | ข้อความขึ้น "(เครื่องสแกนไม่เชื่อมต่อ)" |
+
+- **2 สถานี:** การสแกนจะรีเซ็ตสถานีที่แสดงบนจอ ถ้าสถานีนั้นไม่เป็น NG จะรีเซ็ตสถานีเดียวที่เป็น NG ถ้าเป็น NG ทั้งสองสถานีและไม่ได้แสดงอยู่บนจอ ให้แตะเลือกสถานีก่อน แล้วสแกนอีกครั้ง
+- **บันทึกการรีเซ็ต:** ทุกการรีเซ็ตบันทึกใน `ng_logs/ng_resets.csv` (เวลา สถานี งาน User ID ชื่อ) เปิดด้วย Excel หรือ LibreOffice ได้
+- **ไม่นับการสแกนเก่า:** การสแกนที่เครื่องเก็บไว้ตอนออฟไลน์ และที่เก่ากว่า 2 นาทีจะไม่ถูกนับ ยืนหน้าเครื่องค้างไว้นับครั้งเดียว
+- **ถ้าเครื่องสแกนเสีย:** จะไม่มีใครเคลียร์ NG ได้ ให้ติ๊ก **ปุ่มยืนยัน NG บนจอใช้ได้ด้วย** ในการ์ดเดียวกัน หรือเอาติ๊กเครื่องสแกนหน้าออก แล้วกดบันทึก
+
+รายละเอียดเพิ่มเติม: [deploy/INSTALL.md](deploy/INSTALL.md) หัวข้อ "Face scanner NG reset"
+
 ### เปิดโปรแกรมอัตโนมัติเมื่อบูตเครื่อง (Kiosk)
 
 `./deploy/install.sh` ตั้งค่าให้แล้ว (ขั้นที่ 12): Login อัตโนมัติ ไม่ล็อกหน้าจอ และ service `universalv1`
@@ -359,3 +458,5 @@ tail -f logs/app.log                    # ดู Log ของโปรแกร
 | กล้องไม่เปิด | มีโปรแกรมอื่นใช้กล้องอยู่ (service, โปรแกรมที่เปิดซ้อน หรือหน้าต่างสแกนบาร์โค้ด) ให้ปิดก่อน แล้วกด **Scan Cameras** ในหน้า Settings |
 | กด Start ครั้งแรกช้าประมาณ 10 วินาที | เป็นเรื่องปกติ GPU ต้องคอมไพล์ในการประมวลผลครั้งแรก |
 | โปรแกรมถูกปิดระหว่างเทรน | หน่วยความจำ (RAM) ไม่พอ ให้หยุด Monitor และปิดโปรแกรมอื่นก่อนเทรน |
+| เครื่องสแกนหน้าขึ้น "รอเครื่องสแกน" ค้าง | ตรวจ Cloud Server Setting ของเครื่องสแกน (IP ของ Jetson พอร์ต 8088 ปิด HTTPS) สาย LAN และ firewall (`./deploy/install.sh --check` เปิดพอร์ตด้วย `--from 3`) เฟิร์มแวร์บางรุ่นมีแค่ SDK ให้เปลี่ยนการเชื่อมต่อเป็น TCP/IP SDK |
+| สแกนหน้าแล้วขึ้นว่านาฬิกาเครื่องสแกนคลาด | ตั้งวันที่ / เวลาของเครื่องสแกน (System > Date Time) ถ้าใช้ ADMS push เครื่องจะตั้งเวลาตาม Jetson เองหลังเชื่อมต่อ |

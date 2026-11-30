@@ -78,23 +78,38 @@ def build_command(red=LED_KEEP, yellow=LED_KEEP, green=LED_KEEP,
     )
 
 
+def find_towers():
+    """hidapi paths (str) of every LR6-USB plugged in, sorted (by USB port)."""
+    try:
+        import hid
+        return sorted({d["path"].decode() if isinstance(d["path"], bytes) else str(d["path"])
+                       for d in hid.enumerate(VENDOR_ID, DEVICE_ID)})
+    except Exception:
+        return []
+
+
 class _HidBackend:
     """Transport via the hidapi package - uses the stock Windows HID driver."""
 
     name = 'hidapi'
 
-    def __init__(self):
+    def __init__(self, path=None):
         import hid
         self._hid = hid
         self._dev = None
+        self._path = path  # hidapi device path: picks one of several towers
 
     def open(self):
         hid = self._hid
+        path = self._path.encode() if isinstance(self._path, str) else self._path
         if hasattr(hid, 'device'):
             dev = hid.device()
-            dev.open(VENDOR_ID, DEVICE_ID)
+            if path:
+                dev.open_path(path)
+            else:
+                dev.open(VENDOR_ID, DEVICE_ID)
         else:
-            dev = hid.Device(vid=VENDOR_ID, pid=DEVICE_ID)
+            dev = hid.Device(path=path) if path else hid.Device(vid=VENDOR_ID, pid=DEVICE_ID)
         self._dev = dev
 
     def write(self, data: bytes):
@@ -150,8 +165,11 @@ class TowerLight:
     command (more predictable than relying on the device's KEEP nibble).
     """
 
-    def __init__(self, backend: str = 'auto'):
+    def __init__(self, backend: str = 'auto', path=None):
+        """path: hidapi path of one tower when several are plugged in
+        (list them with find_towers()); None = the first one."""
         self._backend_pref = backend
+        self._path = path
         self._backend = None
         self.state = {
             LED_COLOR_RED: LED_OFF,
@@ -178,13 +196,13 @@ class TowerLight:
         candidates = []
         if self._backend_pref in ('auto', 'hidapi'):
             candidates.append(_HidBackend)
-        if self._backend_pref in ('auto', 'pyusb'):
+        if self._backend_pref in ('auto', 'pyusb') and not self._path:
             candidates.append(_UsbBackend)
 
         errors = []
         for factory in candidates:
             try:
-                backend = factory()
+                backend = factory(self._path) if factory is _HidBackend else factory()
             except ImportError as exc:
                 errors.append('%s: package not installed (%s)' % (factory.name, exc))
                 continue

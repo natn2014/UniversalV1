@@ -48,19 +48,21 @@ def load_part_config(part_no: str) -> Optional[dict]:
     return json.loads(path.read_text())
 
 
-def read_last_part() -> Optional[str]:
-    if not LAST_PART_FILE.exists():
+def read_last_part(path=None) -> Optional[str]:
+    """path: the station's last-job file (None = LAST_PART_FILE)."""
+    path = path or LAST_PART_FILE
+    if not path.exists():
         return None
-    return LAST_PART_FILE.read_text().strip() or None
+    return path.read_text().strip() or None
 
 
-def write_last_part(part_no: str) -> None:
+def write_last_part(part_no: str, path=None) -> None:
     PART_CONFIGS_DIR.mkdir(parents=True, exist_ok=True)
-    LAST_PART_FILE.write_text(part_no)
+    (path or LAST_PART_FILE).write_text(part_no)
 
 
-def clear_last_part() -> None:
+def clear_last_part(path=None) -> None:
     try:
-        LAST_PART_FILE.unlink()
+        (path or LAST_PART_FILE).unlink()
     except OSError:
         pass

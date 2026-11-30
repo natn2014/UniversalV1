@@ -65,14 +65,42 @@ DEFAULT_APP_SETTINGS = {
     "relay_di_roles": {},
     "relay_do_roles": {},
     "relay_do_pulse_ms": 0,  # 0 = OK / NG outputs stay on while the result lasts
-    "language": "en",  # UI language: "en" / "th" (flags in the tab bar corner)
+    "language": "en",
+    # Stations (one camera + one result each). Read from app_settings.json
+    # (station 1) only; 2 adds a Station 2 page with app_settings_s2.json.
+    "stations": 1,
+    "station_name": "",  # shown in the station bar; "" = "Station <n>"
+    # Camera source: "" = the USB camera picked in Settings, or a network
+    # stream URL (rtsp://user:pass@ip:554/...) for an IP / CCTV camera.
+    "camera_source": "",
+    "camera_rtsp_transport": "tcp",  # "tcp" (reliable) or "udp"
+    # How Settings builds camera_source: "usb", "dahua" (fields below) or "url".
+    "camera_source_kind": "usb",
+    "camera_ip": "",
+    "camera_user": "admin",
+    "camera_password": "",
+    "camera_channel": 1,
+    "camera_subtype": 0,  # Dahua: 0 = main stream (full size), 1 = sub stream
+    # PATLITE tower USB path (hidapi); "" = the first tower found.
+    "tower_usb_path": "",
+    # ZKTeco face scanner (app/face_scanner.py, e.g. SpeedFace-V3L): an NG
+    # stays until an allowed person shows their face. Station 1's file only.
+    "face_enabled": False,
+    "face_protocol": "push",  # "push" (ADMS: the scanner sends to us) or "sdk" (pyzk, TCP 4370)
+    "face_push_port": 8088,  # push: the port set on the scanner (Cloud Server Setting)
+    "face_ip": "",  # sdk: the scanner's IP
+    "face_port": 4370,
+    "face_comm_key": 0,
+    "face_users": "",  # user IDs allowed to reset, e.g. "1, 5"; "" = anyone enrolled
+    "face_max_age_s": 120,  # older scans (records the scanner buffered) don't count
+    "face_allow_button": False,  # True: Confirm NG on screen still works too  # UI language: "en" / "th" (flags in the tab bar corner)
 }
 
 
-def load_app_settings() -> dict:
+def load_app_settings(path=None) -> dict:
     settings = dict(DEFAULT_APP_SETTINGS)
     try:
-        data = json.loads(APP_SETTINGS_FILE.read_text())
+        data = json.loads((path or APP_SETTINGS_FILE).read_text())
         for key, default in DEFAULT_APP_SETTINGS.items():
             if key in data:
                 settings[key] = type(default)(data[key])
@@ -81,14 +109,15 @@ def load_app_settings() -> dict:
     return settings
 
 
-def save_app_settings(settings: dict) -> None:
+def save_app_settings(settings: dict, path=None) -> None:
+    path = path or APP_SETTINGS_FILE
     data = {}
     try:
-        data = json.loads(APP_SETTINGS_FILE.read_text())
+        data = json.loads(path.read_text())
     except (OSError, ValueError):
         pass
     data.update(settings)
-    APP_SETTINGS_FILE.write_text(json.dumps(data, indent=2))
+    path.write_text(json.dumps(data, indent=2))
 
 
 # Written to disk at once: counters and operator toggles outside Settings.
@@ -105,9 +134,11 @@ class AppSettings(QObject):
 
     changed = Signal(list)  # keys whose value changed (set or revert)
 
-    def __init__(self) -> None:
+    def __init__(self, path=None) -> None:
+        """path: this station's settings file (None = app_settings.json)."""
         super().__init__()
-        self._values = load_app_settings()
+        self._path = path
+        self._values = load_app_settings(path)
         self._saved = dict(self._values)
 
     def __getitem__(self, key: str):
@@ -119,7 +150,7 @@ class AppSettings(QObject):
         immediate = {k: v for k, v in values.items() if k in IMMEDIATE_KEYS}
         if immediate:
             self._saved.update(immediate)
-            save_app_settings(immediate)
+            save_app_settings(immediate, self._path)
         if keys:
             self.changed.emit(keys)
 
@@ -129,7 +160,7 @@ class AppSettings(QObject):
     def commit(self) -> None:
         if self.unsaved_keys():
             self._saved = dict(self._values)
-            save_app_settings(self._saved)
+            save_app_settings(self._saved, self._path)
 
     def revert(self) -> list:
         """Back to the saved values; returns the keys that changed."""

@@ -15,13 +15,18 @@ PATLITE_VID, PATLITE_PID = 0x191A, 0x8003
 WATCHDOG_MS = 2000
 
 
-def device_present() -> Optional[bool]:
-    """True/False if the tower light is on the USB bus; None if that can't
-    be checked (no hidapi), in which case only write errors detect a pull."""
+def device_present(path: str = "") -> Optional[bool]:
+    """True/False if the tower light (the one at `path`, or any) is on the
+    USB bus; None if that can't be checked (no hidapi), in which case only
+    write errors detect a pull."""
     if hid is None:
         return None
     try:
-        return bool(hid.enumerate(PATLITE_VID, PATLITE_PID))
+        found = hid.enumerate(PATLITE_VID, PATLITE_PID)
+        if path:
+            return any((d["path"].decode() if isinstance(d["path"], bytes) else str(d["path"])) == path
+                       for d in found)
+        return bool(found)
     except Exception:
         return None
 
@@ -64,6 +69,17 @@ class TowerController(QObject):
             self.connection_text_changed.emit(text)
 
     @property
+    def _usb_path(self) -> str:
+        """This station's tower ("" = the first found)."""
+        try:
+            return str(self._settings["tower_usb_path"] or "")
+        except (KeyError, TypeError):
+            return ""
+
+    def _present(self) -> Optional[bool]:
+        return device_present(self._usb_path) if self._usb_path else device_present()
+
+    @property
     def connected(self) -> bool:
         return self._connected and self._tower is not None
 
@@ -95,16 +111,17 @@ class TowerController(QObject):
 
     def _emit_not_connected(self) -> None:
         """Says why: unplugged, or plugged in but not allowed to open it."""
-        if device_present():
+        if self._present():
             self._set_text("Tower Light: Found but can't open — install deploy/99-patlite-lr6.rules (see README)")
         else:
             self._set_text("Tower Light: Not Connected (retrying)")
 
     def _try_open(self) -> bool:
-        if device_present() is False:
+        if self._present() is False:
             return False  # don't open (and log) a device that isn't plugged in
         try:
-            self._tower = TowerLight(backend="auto")
+            self._tower = (TowerLight(backend="auto", path=self._usb_path) if self._usb_path
+                           else TowerLight(backend="auto"))
             self._tower.open()
         except Exception:
             self._tower = None
@@ -116,7 +133,7 @@ class TowerController(QObject):
 
     def _check_connection(self) -> None:
         if self.connected:
-            if device_present() is False:
+            if self._present() is False:
                 self._disconnected()
             return
         if not self._try_open():
