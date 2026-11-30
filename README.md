@@ -131,6 +131,25 @@ python3 -m venv .venv && .venv/bin/pip install ultralytics opencv-python-headles
 | Display | 1024×768 touch panel (ILITEK multi-touch) |
 | Face scanner *(optional)* | ZKTeco SpeedFace-V3L on the LAN (PoE switch), for NG reset |
 
+## Network (PoE switch)
+
+The Jetson, the two IP cameras, the relay board and the face scanner all plug into one PoE switch, for example a TP-Link **TL-SG1008MP**. That switch is unmanaged: **it needs no configuration**.
+
+What you do set up:
+
+| Device | Fixed IP | Power |
+|---|---|---|
+| Jetson | `192.168.1.10` (`nmcli`) | Its own adapter (a PoE port is safe; it gets no power from it) |
+| Camera 1 / Camera 2 | `192.168.1.101` / `.102` | PoE |
+| Relay board | `192.168.1.201` | PoE version: PoE; otherwise its own supply |
+| Face scanner | `192.168.1.150` | 12 V adapter (or a PoE splitter) |
+
+- All on one subnet, mask `255.255.255.0`. There is no DHCP server, so every IP is fixed.
+- **Clashes:** a new ZKTeco scanner is usually at `.201`, the relay board's address, so change it first. Dahua cameras all start at the same address, so set them up one at a time.
+- Internet is only needed to install or update (Wi-Fi, or a router on a spare port).
+
+Steps, `nmcli` commands and a ping check: [deploy/INSTALL.md](deploy/INSTALL.md#network-one-poe-switch-tp-link-tl-sg1008mp).
+
 ## Installation
 
 On a Jetson Orin Nano (Ubuntu 24.04 / JetPack, CUDA 13), the installer does everything in a checked order and sets up the start at boot:
@@ -359,6 +378,25 @@ Only one copy of the app runs at a time: a second start says "already running" a
 | ไฟสัญญาณ | PATLITE LR6-USB (VID `191a`, PID `8003`) |
 | จอแสดงผล | จอสัมผัส 1024×768 (ILITEK รองรับหลายนิ้ว) |
 | เครื่องสแกนหน้า *(เลือกใช้ได้)* | ZKTeco SpeedFace-V3L ต่อ LAN (ผ่าน PoE switch) สำหรับรีเซ็ต NG |
+
+### เครือข่าย (PoE switch)
+
+Jetson กล้อง IP 2 ตัว บอร์ดรีเลย์ และเครื่องสแกนหน้า เสียบเข้า PoE switch ตัวเดียวกัน เช่น TP-Link **TL-SG1008MP** ซึ่งเป็น switch แบบ unmanaged **ไม่ต้องตั้งค่าอะไร**
+
+สิ่งที่ต้องตั้งค่า:
+
+| อุปกรณ์ | IP คงที่ | ไฟเลี้ยง |
+|---|---|---|
+| Jetson | `192.168.1.10` (`nmcli`) | อะแดปเตอร์ของตัวเอง (เสียบพอร์ต PoE ได้ ไม่มีไฟจ่ายเข้า) |
+| กล้อง 1 / กล้อง 2 | `192.168.1.101` / `.102` | PoE |
+| บอร์ดรีเลย์ | `192.168.1.201` | รุ่น PoE ใช้ PoE ไม่ใช่รุ่น PoE ใช้อะแดปเตอร์ |
+| เครื่องสแกนหน้า | `192.168.1.150` | อะแดปเตอร์ 12 V (หรือ PoE splitter) |
+
+- ทุกเครื่องอยู่วงเดียวกัน mask `255.255.255.0` ไม่มี DHCP จึงต้องตั้ง IP คงที่ทุกเครื่อง
+- **IP ซ้ำ:** เครื่องสแกน ZKTeco ใหม่มักตั้งมาที่ `.201` ซึ่งตรงกับบอร์ดรีเลย์ ให้เปลี่ยนก่อน กล้อง Dahua ทุกตัวออกจากโรงงานด้วย IP เดียวกัน ให้ตั้งทีละตัว
+- ใช้อินเทอร์เน็ตเฉพาะตอนติดตั้ง / อัปเดต (Wi-Fi หรือเสียบเราเตอร์ที่พอร์ตว่าง)
+
+ขั้นตอน คำสั่ง `nmcli` และการ ping ตรวจสอบ: [deploy/INSTALL.md](deploy/INSTALL.md#network-one-poe-switch-tp-link-tl-sg1008mp)
 
 ### การติดตั้ง
 

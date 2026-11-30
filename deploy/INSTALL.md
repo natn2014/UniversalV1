@@ -61,6 +61,83 @@ tail -f logs/app.log                     # the app's own output
 `deploy/wire-harness-detector.service` is from the earlier wire-harness project
 (other paths) and is not used.
 
+## Network: one PoE switch (TP-Link TL-SG1008MP)
+
+The line's devices all plug into one switch:
+
+```
+              TL-SG1008MP (8-port PoE+ switch)
+   ┌──────────┬──────────┬──────────┬──────────┐
+ Jetson    Camera 1   Camera 2   Relay board  Face scanner
+ .10       .101 (PoE) .102 (PoE) .201         .150
+```
+
+**The switch needs no setup.** The TL-SG1008MP is unmanaged: it has no web page, VLANs or
+settings. Plug the devices in and it works. What does need setting up is each device's
+**IP address** and **power**.
+
+### 1. Fixed IP addresses (required)
+
+There is no DHCP server on this network (unless a router is also plugged in), so give every
+device a fixed IP on one subnet, mask `255.255.255.0`:
+
+| Device | IP | Where to set it |
+|---|---|---|
+| Jetson | `192.168.1.10` | `nmcli` (below) |
+| Camera 1 / Camera 2 | `192.168.1.101` / `.102` | The camera's web page (Network > TCP/IP) |
+| Relay board | `192.168.1.201` | Its config tool / web page |
+| Face scanner | `192.168.1.150` | On the scanner: COMM > Ethernet |
+
+The Jetson (`nmcli con show` lists the connection's exact name):
+
+```bash
+nmcli con mod "Wired connection 1" ipv4.method manual ipv4.addresses 192.168.1.10/24
+nmcli con up "Wired connection 1"
+```
+
+**Avoid two address clashes:**
+
+- **Relay board and face scanner.** ZKTeco scanners usually leave the factory at
+  `192.168.1.201`, which is also the relay board's address in the app. Change the scanner to
+  `.150` **before** it is on the switch with the relay board.
+- **The two cameras.** Dahua cameras all leave the factory with the same address (usually
+  `192.168.1.108`). Plug in one camera, change its IP, then plug in the second.
+
+### 2. Power
+
+| Device | Power |
+|---|---|
+| Dahua cameras | PoE from the switch (about 4–7 W each) |
+| Relay board | PoE if it is the PoE version, otherwise its own supply |
+| Face scanner | Its 12 V adapter. Check the label: if your unit has no PoE, a PoE splitter with 12 V output also works |
+| Jetson Orin Nano | Its own power adapter. The developer kit takes no PoE, but a PoE port is safe: the switch only powers devices that ask for it |
+
+Everything together uses about 20–25 W, well inside the switch's PoE budget.
+
+### 3. Internet (only to install / update)
+
+The line runs without internet. `install.sh` and `git pull` need it: use the Jetson's Wi-Fi,
+or plug a router into a spare switch port and add the gateway:
+
+```bash
+nmcli con mod "Wired connection 1" ipv4.gateway 192.168.1.1 ipv4.dns 192.168.1.1
+nmcli con up "Wired connection 1"
+```
+
+### 4. Check
+
+From the Jetson, every device should answer:
+
+```bash
+for ip in 101 102 150 201; do ping -c1 -W1 192.168.1.$ip >/dev/null && echo "192.168.1.$ip ok" || echo "192.168.1.$ip NO REPLY"; done
+```
+
+Then check in the app:
+
+- Settings > Camera > **Test**, for each station's camera.
+- Settings > Relay I/O: the relay board's status is green.
+- The Face Scanner card says "connected".
+
 ## Two stations with IP (CCTV) cameras
 
 One Jetson can run two inspection stations, each with its own IP camera, job,
@@ -68,11 +145,8 @@ result and outputs. Example: the D92 quarter glass Part Check on two tables.
 
 **Network**
 
-- Connect both cameras, the Jetson and the relay board to one switch. Dahua
-  PoE cameras need a **PoE** switch, or a power adapter for each camera.
-- Give everything a fixed IP on one subnet, for example: Jetson `192.168.1.10`,
-  camera 1 `192.168.1.101`, camera 2 `192.168.1.102`, relay board `192.168.1.201`.
-  Set the Jetson's address with `nmcli` or Settings > Network.
+- See [Network: one PoE switch](#network-one-poe-switch-tp-link-tl-sg1008mp) above: one
+  switch, fixed IPs (cameras `.101` / `.102`), PoE for the cameras.
 
 **Each Dahua camera** (in its own web page, `http://<camera IP>`)
 
@@ -122,7 +196,8 @@ person shows their face at the scanner. Each reset is written to `ng_logs/ng_res
 station on screen, or the only station that has an NG.
 
 1. **Network:** plug the scanner into the same PoE switch (the V3L needs a 12 V adapter unless
-   you use a PoE splitter). Give it a fixed IP on the same subnet, e.g. 192.168.1.150
+   you use a PoE splitter). Give it a fixed IP on the same subnet, e.g. 192.168.1.150 (it usually
+   leaves the factory at .201, the relay board's address: see the Network section)
    (scanner menu **COMM > Ethernet**).
 2. **Enrol** the supervisors' faces on the scanner (**User Mgt > New User**). Note their user IDs.
 3. **Connection.** Use one of these:
