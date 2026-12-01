@@ -13,11 +13,18 @@ Takes ~5-15 min on an Orin Nano; close the app first (memory).
 """
 
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
 
 import numpy as np
+
+# Ultralytics wants the pip "tensorrt-cu13" (10.x) and tries to pip-install it
+# during an export. This Jetson uses the system TensorRT 11 (linked into the
+# venv); the install fails or hangs on a slow link (25 min on 2026-12-01), so
+# turn its AutoUpdate off: it then only warns and exports with TensorRT 11.
+os.environ.setdefault("YOLO_AUTOINSTALL", "false")
 
 
 def train_imgsz(pt: Path):

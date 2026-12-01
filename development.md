@@ -120,3 +120,19 @@ Each photo judged alone with the `.pt`, full frame:
 - Left station: draw its own ROI.
 - Physical tests: solenoids DO3 / DO4, triggers, a full good glass, an NG glass → face scan → release.
 - Line-camera photos are kept locally in `D92-Image/D92_pos2/` and on the user's Drive (not in git).
+
+### TensorRT engine for the box model (2026-12-01)
+- `d92_quarter_glass_det1280_ce.engine` (FP16, 1280 px, 201 MB, built on this Jetson in 6.5 min):
+  model alone 37 ms (`.pt`) vs **28 ms**; the whole Part Check, including reading the photo, 58 ms.
+  With both stations busy, each is checked about every 55 ms.
+- On the line (two 1080p 15 fps cameras, 3 checks/s per station): **0 over-current events in 30 s** (seg
+  engine this morning: 19), GPU 18 %, input power ~8.3 W, memory 4.8 GB used.
+- On the 49 line photos: same totals as the `.pt` (glass 49/49, empty-seat glass NG 25/25, good glass
+  3/3 in 15/23), but 14 photos differ by one sponge / empty seat. Raw scores on the same input match the `.pt`
+  within 0.017 (correlation ≥ 0.99997), so it isn't the FP16 conversion: the engine gets a square
+  1280 × 1280 letterbox while the `.pt` pads to a multiple of 32, which tips sponges near the 0.4
+  cut-off either way.
+- The first build hung 25 min: during the export Ultralytics tries to `pip install tensorrt-cu13` (10.x)
+  over the slow link. `tools/export_trt.py` now sets `YOLO_AUTOINSTALL=false`; Ultralytics then
+  only warns and builds with the system TensorRT 11. No stray `tensorrt_cu13_*` packages are left
+  behind.
