@@ -30,7 +30,7 @@
       "enabled": true,
       "follow_position": true,
       "pre": [],
-      "model": "weights/d92_quarter_glass_seg.pt",
+      "model": "weights/d92_quarter_glass_det1280_ce.pt",
       "conf": 0.5,
       "expected_side": "\u0e2b\u0e25\u0e31\u0e07",
       "front_class": "glass_front",

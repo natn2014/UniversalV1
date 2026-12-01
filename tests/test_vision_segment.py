@@ -271,6 +271,25 @@ class EngineImgsz(unittest.TestCase):
             self.assertIsNone(_engine_imgsz(path))
             self.assertIsNone(_engine_imgsz(os.path.join(d, "missing.engine")))
 
+    def test_engine_is_loaded_with_the_task_from_its_header(self):
+        """Ultralytics would guess "detect" from the file name, also for seg."""
+        import json
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from app import optional_deps
+        from app.vision import segment
+        for task in ("segment", "detect"):
+            with tempfile.TemporaryDirectory() as d:
+                path = Path(d) / "m.engine"
+                meta = json.dumps({"imgsz": [1280, 1280], "task": task}).encode()
+                path.write_bytes(len(meta).to_bytes(4, "little") + meta + b"engine-bytes")
+                fake = mock.Mock(return_value=SimpleNamespace(task=task, overrides={}, ckpt=None))
+                with mock.patch.object(optional_deps, "YOLO", fake):
+                    segment.clear_models()
+                    segment.get_predictor(path)
+                    segment.clear_models()
+                self.assertEqual(fake.call_args.kwargs, {"task": task})
 
 
 class BoxModel(unittest.TestCase):

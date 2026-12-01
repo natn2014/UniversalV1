@@ -100,17 +100,23 @@ def _train_imgsz(model) -> Optional[int]:
     return int(size) if size else None
 
 
-def _engine_imgsz(path) -> Optional[int]:
-    """Image size a TensorRT .engine was exported at (Ultralytics writes a
-    length-prefixed JSON header before the engine bytes)."""
+def _engine_meta(path) -> Dict[str, Any]:
+    """What a TensorRT .engine was exported from (Ultralytics writes a
+    length-prefixed JSON header before the engine bytes); {} if unreadable."""
     try:
         with open(path, "rb") as f:
             n = int.from_bytes(f.read(4), byteorder="little")
             if not 0 < n < 1_000_000:
-                return None
-            size = json.loads(f.read(n)).get("imgsz")
+                return {}
+            meta = json.loads(f.read(n))
     except (OSError, ValueError):
-        return None
+        return {}
+    return meta if isinstance(meta, dict) else {}
+
+
+def _engine_imgsz(path) -> Optional[int]:
+    """Image size a TensorRT .engine was exported at."""
+    size = _engine_meta(path).get("imgsz")
     if isinstance(size, (list, tuple)):
         size = max(size)
     return int(size) if size else None
@@ -124,7 +130,10 @@ def get_predictor(path) -> YoloSegPredictor:
             from ..optional_deps import YOLO
             if YOLO is None:
                 raise RuntimeError("Ultralytics not installed")
-            model = YOLO(key)  # .pt and .engine files carry their task
+            # A .pt knows its task. For an .engine, Ultralytics only guesses it
+            # from the file name ("detect" for ours), so read it from the header.
+            task = _engine_meta(key).get("task") if key.endswith(".engine") else None
+            model = YOLO(key, task=task) if task else YOLO(key)
             if getattr(model, "task", None) not in ("segment", "detect"):
                 raise RuntimeError(f"{path.name} is not a segmentation or detection model")
             imgsz = _train_imgsz(model) or (_engine_imgsz(key) if key.endswith(".engine") else None)

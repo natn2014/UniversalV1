@@ -190,11 +190,18 @@ the Log.
 first; it takes 5–15 min):
 
 ```bash
-.venv/bin/python tools/export_trt.py weights/d92_quarter_glass_seg.pt
+.venv/bin/python tools/export_trt.py weights/d92_quarter_glass_det1280_ce.pt
 ```
 
-This writes `weights/d92_quarter_glass_seg.engine`, which the app then uses
+This writes `weights/d92_quarter_glass_det1280_ce.engine`, which the app then uses
 instead of the `.pt`. Build it again after each retrain.
+
+The **D92_QUARTER_GLASS** job uses `d92_quarter_glass_det1280_ce.pt`, a box
+(detection) model: the fastest one. The box around the angled glass covers more
+than the glass, so on each station draw the Part Check area tightly with the
+**sponge parts bin outside it**, and check that a loose sponge next to the glass
+is not counted. If it is, set the tool's model to the segmentation model
+`weights/d92_quarter_glass_seg1600_ce.pt` (slower).
 
 ## Face scanner NG reset (ZKTeco SpeedFace-V3L)
 

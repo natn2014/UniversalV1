@@ -27,9 +27,9 @@ def train_imgsz(pt: Path):
     return max(size) if isinstance(size, (list, tuple)) else size
 
 
-def bench(model_path: Path, imgsz: int, runs: int = 30) -> float:
+def bench(model_path: Path, imgsz: int, task: str, runs: int = 30) -> float:
     from ultralytics import YOLO
-    model = YOLO(str(model_path), task="segment")
+    model = YOLO(str(model_path), task=task)  # an .engine does not say by itself
     frame = (np.random.rand(1080, 1920, 3) * 255).astype(np.uint8)
     for _ in range(3):
         model.predict(frame, imgsz=imgsz, retina_masks=True, verbose=False)
@@ -80,10 +80,12 @@ def main(argv=None) -> int:
     if not args.fp32:
         fp16_onnx_without_modelopt()
     print(f"exporting {pt.name} at {imgsz} px, {'FP32' if args.fp32 else 'FP16'} (several minutes)...")
-    out = Path(YOLO(str(pt)).export(format="engine", imgsz=imgsz, half=not args.fp32, device=0))
+    source = YOLO(str(pt))
+    task = source.task  # "segment" or "detect"
+    out = Path(source.export(format="engine", imgsz=imgsz, half=not args.fp32, device=0))
     print(f"engine: {out}")
     if not args.no_bench:
-        ms_pt, ms_trt = bench(pt, imgsz), bench(out, imgsz)
+        ms_pt, ms_trt = bench(pt, imgsz, task), bench(out, imgsz, task)
         print(f"speed per frame at {imgsz} px:  .pt {ms_pt:.0f} ms   .engine {ms_trt:.0f} ms")
         print("Two stations: each is checked about every "
               f"{2 * ms_trt:.0f} ms when both are busy (Settings > OCR / code rate sets how often).")
