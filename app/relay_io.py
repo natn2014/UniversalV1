@@ -25,7 +25,9 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 CHANNELS = range(1, 9)
 DI_ROLES = (("none", "Not used"), ("trigger", "Trigger"), ("confirm_ng", "Confirm NG"))
-DO_ROLES = (("none", "Not used"), ("ok", "OK"), ("ng", "NG"), ("ng_short_name", "NG: short name"))
+DO_ROLES = (("none", "Not used"), ("ok", "OK"), ("ng", "NG"), ("ng_short_name", "NG: short name"),
+            ("vacuum", "Vacuum (hold part)"))
+LEVEL_ROLES = {"vacuum"}  # driven by set_vacuum(), never by the OK / NG result
 PROTOCOLS = (("rtu_tcp", "Modbus RTU over TCP"), ("tcp", "Modbus TCP"))
 
 
@@ -253,6 +255,7 @@ class RelayIOController(QObject):
         self.do = 0
         self._wanted: Dict[int, bool] = {}
         self._state: Dict[int, tuple] = {}  # station -> (state, short_name_ng) last driven
+        self._vacuum: Dict[int, bool] = {}  # station -> vacuum wanted on
         self._reported.connect(self._on_reported)
         settings.changed.connect(self._on_settings_changed)
 
@@ -287,6 +290,8 @@ class RelayIOController(QObject):
         last, self._state = self._state, {}
         for station, (state, short_name_ng) in (last or {1: (None, False)}).items():
             self.update_state(state, short_name_ng, station=station)
+        for station, on in list(self._vacuum.items()):
+            self._drive_vacuum(station, on)
 
     # --- Connection -----------------------------------------------------
 
@@ -350,7 +355,7 @@ class RelayIOController(QObject):
         pulse = self._settings["relay_do_pulse_ms"]
         for channel in CHANNELS:
             role, role_station = split_role(self.do_role(channel))
-            if role == "none" or role_station != station:
+            if role == "none" or role in LEVEL_ROLES or role_station != station:
                 continue
             on = ((role == "ok" and state == "GREEN") or (role == "ng" and state == "RED")
                   or (role == "ng_short_name" and short_name_ng))
@@ -359,6 +364,23 @@ class RelayIOController(QObject):
                 self.write(channel, on)
                 if on and pulse > 0:
                     QTimer.singleShot(pulse, lambda c=channel: self._end_pulse(c))
+
+    def has_output(self, role: str) -> bool:
+        """A DO has this role (e.g. "vacuum@2") and the relay is in use."""
+        return self._settings["relay_enabled"] and any(self.do_role(c) == role for c in CHANNELS)
+
+    def set_vacuum(self, on: bool, station: int = 1) -> None:
+        """The station's vacuum DOs (role "vacuum", "vacuum@2"...): a level,
+        held until set again; OK / NG updates never touch them."""
+        self._vacuum[station] = bool(on)
+        self._drive_vacuum(station, bool(on))
+
+    def _drive_vacuum(self, station: int, on: bool) -> None:
+        for channel in CHANNELS:
+            role, role_station = split_role(self.do_role(channel))
+            if role == "vacuum" and role_station == station and self._wanted.get(channel) != on:
+                self._wanted[channel] = on
+                self.write(channel, on)
 
     def _end_pulse(self, channel: int) -> None:
         if self._wanted.get(channel):
@@ -395,6 +417,12 @@ class RelayStation(QObject):
 
     def update_state(self, state: Optional[str], short_name_ng: bool = False) -> None:
         self.controller.update_state(state, short_name_ng, station=self.station)
+
+    def has_output(self, role: str) -> bool:
+        return self.controller.has_output(station_role(role, self.station))
+
+    def set_vacuum(self, on: bool) -> None:
+        self.controller.set_vacuum(on, station=self.station)
 
     def __getattr__(self, name):  # connected, text, di, do, signals, write, test_pulse, ...
         if name == "controller":

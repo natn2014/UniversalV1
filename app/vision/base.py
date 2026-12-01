@@ -138,9 +138,15 @@ class Tool:
             return False
         return True
 
+    # The job's detection area (Monitor > Set ROI), set at run time by the
+    # camera worker, not saved with the tool: the tool only looks where its
+    # own area and this one overlap, so nothing outside the ROI is seen.
+    limit: Optional[Roi] = None
+
     def crop(self, frame: np.ndarray, offset: Optional[Offset] = None) -> Tuple[np.ndarray, Tuple[int, int]]:
         """The ROI patch and its top-left corner. The ROI follows the part's
-        offset but keeps its size, sliding back inside the frame at the edges."""
+        offset but keeps its size, sliding back inside the frame at the edges,
+        then is cut to the job's detection area (`limit`) when there is one."""
         h, w = frame.shape[:2]
         x1, y1, x2, y2 = roi_to_pixels(self.roi, w, h)
         bw, bh = x2 - x1, y2 - y1
@@ -149,7 +155,13 @@ class Tool:
             y1 += int(round(offset.dy))
         x1 = max(0, min(x1, w - bw))
         y1 = max(0, min(y1, h - bh))
-        return frame[y1:y1 + bh, x1:x1 + bw], (x1, y1)
+        x2, y2 = x1 + bw, y1 + bh
+        if self.limit is not None:
+            lx1, ly1, lx2, ly2 = roi_to_pixels(self.limit, w, h)
+            x1, y1, x2, y2 = max(x1, lx1), max(y1, ly1), min(x2, lx2), min(y2, ly2)
+            if x2 <= x1 or y2 <= y1:
+                return frame[0:0, 0:0], (0, 0)  # wholly outside the detection area
+        return frame[y1:y2, x1:x2], (x1, y1)
 
     def prepared(self, patch: np.ndarray) -> np.ndarray:
         """The patch after the `pre` chain (still BGR if it was)."""

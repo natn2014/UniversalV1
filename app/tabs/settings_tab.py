@@ -1147,11 +1147,15 @@ class SettingsTab(QWidget):
     def collect_config(self) -> dict:
         ctx = self._ctx
         filters = ctx.filters
+        saved = (jobs.load_part_config(ctx.current_part_no) or {}) if ctx.current_part_no else {}
+        # The other stations' ROIs in this job ("roi", "roi_s2"...) stay as saved.
+        other_rois = {k: v for k, v in saved.items() if (k == "roi" or k.startswith("roi_s")) and k != ctx.roi_key}
         return {
             "part_no": ctx.current_part_no,
             **self.job_settings(),
             "perspective": filters.perspective,
-            "roi": list(filters.roi) if filters.roi else None,
+            **other_rois,
+            ctx.roi_key: list(filters.roi) if filters.roi else None,
             "autocapture_masters": ctx.master_entries(),
             "tools": ctx.tool_entries(),
             "tools_gate": ctx.tools_gate,
@@ -1195,7 +1199,7 @@ class SettingsTab(QWidget):
         # Older jobs have no "perspective" / "roi" keys: camera view, whole frame.
         # Top view first: the ROI's fractions refer to it.
         self._ctx.set_perspective(config.get("perspective"))
-        self._ctx.set_roi(config.get("roi"))
+        self._ctx.set_roi(self._ctx.job_roi(config))
         self._ctx.set_masters(config.get("autocapture_masters"))
         self._ctx.load_tools(config)  # older jobs have no "tools": none
         self.confidence_slider.setValue(int(round(config.get("confidence_threshold", 0.0) * 100)))

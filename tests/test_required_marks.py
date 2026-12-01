@@ -365,6 +365,51 @@ class MonitorMarks(TabsTest):
         self.assertFalse(tab.model_label.isHidden())
         tab.deleteLater()
 
+    def test_vacuum_hold_cycle(self):
+        """Relay DO "vacuum": grab the glass, trigger judges it, NG keeps it
+        held until Confirm NG (or a face), OK lets it go."""
+        from app.vacuum import VacuumCycle
+        from app.vision.base import ToolResult
+        restart = mock.patch("app.relay_io.RelayIOController.restart")  # no real board
+        restart.start()
+        self.addCleanup(restart.stop)
+        self.ctx.settings.set(relay_di_roles={"1": "trigger", "2": "confirm_ng"}, relay_do_roles={"3": "vacuum"})
+        self.ctx.settings.set(relay_enabled=True)
+        tab = MonitorTab(self.ctx)
+        writes = []
+        self.ctx.relay.write = lambda ch, on: writes.append((ch, on))
+        tab._vacuum = VacuumCycle(grab_s=0.0, rearm_s=0.0)
+        image = QImage(200, 100, QImage.Format_RGB888)
+        image.fill(QColor("#202020"))
+
+        def part(side, ok, back_done=False, waiting=False):
+            return [ToolResult("pc", "segment", 3.0, ok, extra={"side": side, "back_done": back_done,
+                                                                 "waiting": waiting})]
+        with mock.patch.object(self.ctx.worker, "isRunning", return_value=True):
+            tab._on_relay_input("trigger")  # no glass yet: ignored
+            self.assertFalse(tab._latch.armed)
+            tab.on_frame(image, [], part("back", False))  # glass arrives: vacuum ON
+            self.assertEqual(writes[-1], (3, True))
+            tab._on_relay_input("trigger")
+            tab.on_frame(image, [], part("back", False))  # back NG
+            self.assertEqual(tab._latch.state, "RED")
+            self.assertTrue(tab._vacuum_on)  # locked
+            tab._on_relay_input("confirm_ng")
+            self.assertEqual(writes[-1], (3, False))
+            tab.on_frame(image, [], part(None, False))  # gone: re-armed (rearm 0 s)
+            tab.on_frame(image, [], part("back", False, waiting=True))  # next glass
+            self.assertTrue(tab._vacuum_on)
+            tab._on_relay_input("trigger")
+            tab.on_frame(image, [], part("back", False, back_done=True, waiting=True))  # good back
+            self.assertFalse(tab._vacuum_on)  # released to turn over
+            tab.on_frame(image, [], part("front", False, back_done=True, waiting=True))
+            self.assertTrue(tab._vacuum_on)  # front: held again
+            tab._on_relay_input("trigger")
+            tab.on_frame(image, [], part("front", True, back_done=True))  # OK
+            self.assertEqual(tab._latch.state, "GREEN")
+            self.assertFalse(tab._vacuum_on)
+        tab.deleteLater()
+
     def test_inspection_type_in_the_info_strip(self):
         tab = MonitorTab(self.ctx)
         self.assertNotIn("Inspection", tab.monitor_info_label.text())  # no model loaded

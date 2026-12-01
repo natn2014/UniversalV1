@@ -22,7 +22,12 @@ the items cannot be seen, so the count is not judged there.
 With `both_sides` (default on) the part is OK only once both sides were seen
 in turn: the front, and the back with the right count (either order). After
 one good side the result waits (STANDBY, "turn over"); a back with a wrong
-count is NG at once. `expected_side` is not used then.
+count is NG at once. `expected_side` is not used then. `side_order`
+"back_first" makes the back come first (the vacuum-hold line: sponges, then
+turn over): a front shown before a good back waits ("show the back side
+first") and is not remembered.
+
+`extra["back_done"]`: this part's back was seen with the right count.
 """
 
 import json
@@ -168,6 +173,7 @@ class SegmentTool(Tool):
         "model": "", "conf": 0.5, "expected_side": "back",
         "front_class": "glass_front", "back_class": "glass_back", "item_class": "sponge",
         "empty_class": "clip_empty", "item_conf": 0.4, "both_sides": True, "reset_s": 3.0,
+        "side_order": "any",
     }
     DEFAULT_LOW = 3.0
     DEFAULT_HIGH = 3.0
@@ -266,6 +272,7 @@ class SegmentTool(Tool):
                     "extra_items": 0 if bc is None else max(0, bc - want),
                     "want": want, "verdict": "WAIT" if started else "NONE", "next": "",
                 }
+                res.extra["back_done"] = bool(st["back"])
             return res
         side, (gpoly, gconf), items = m["side"], m["glass"], m["items"]
         n = len(items)
@@ -276,20 +283,27 @@ class SegmentTool(Tool):
             text = "FRONT"
         else:
             text = f"BACK {n}/{want}"
+        early_front = False
         if self.both_sides:
             s = self._sides()
             s["last"] = now
             side_ok = True
+            early_front = side == "front" and self.side_order == "back_first" and not s["back"]
             if side == "back":
                 s["back_count"] = n
-            if count_ok:
+            if early_front:
+                pass  # back_first: a front before the back doesn't count yet
+            elif count_ok:
                 s[side] = True
             else:
                 s["back"] = False  # a back with a missing item must be fixed and shown again
             done = s["front"] and s["back"]
             s["done"] = done and count_ok
             ok = done and count_ok
-            if count_ok:
+            if early_front:
+                waiting = True
+                text += " · show the back side first: BACK"
+            elif count_ok:
                 text += " ✓"
                 missing = [k.upper() for k in ("front", "back") if not s[k]]
                 if missing:
@@ -321,11 +335,12 @@ class SegmentTool(Tool):
             "extra_items": 0 if back_count is None else max(0, back_count - want),
             "want": want,
             "verdict": "PASS" if ok else ("WAIT" if waiting else "NG"),
-            "next": text.split("turn over: ")[1] if "turn over: " in text else "",
+            "next": text.rsplit(": ", 1)[1] if ("turn over: " in text or "first: " in text) else "",
         }
         extra = {"side": side, "side_conf": gconf, "count": n, "waiting": waiting, "checklist": checklist,
                  "item_confs": [round(c, 3) for _, c, _ in items], "outside": len(m["outside"]),
                  "empty_seats": len(m.get("empty", [])),
+                 "back_done": bool(s["back"]) if self.both_sides else (side == "back" and count_ok),
                  "reason": "" if ok else ("wrong side" if not side_ok else "item count" if not count_ok
                                            else "other side not checked yet")}
         return self.result(n, overlay=overlay, text=text, extra=extra, ok=ok)

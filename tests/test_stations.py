@@ -65,6 +65,36 @@ class Roles(unittest.TestCase):
 
 
 class SharedRelay(Temp):
+    def test_vacuum_is_a_level_per_station(self):
+        s = settings_mod.AppSettings()
+        s.set(relay_enabled=True, relay_do_roles={"1": "ok", "2": "ok@2", "3": "vacuum", "4": "vacuum@2"})
+        relay = RelayIOController(s)
+        writes = []
+        relay.write = lambda ch, on: writes.append((ch, on))
+        st2 = RelayStation(relay, 2)
+        self.assertTrue(relay.has_output("vacuum"))
+        self.assertTrue(st2.has_output("vacuum"))
+        st2.set_vacuum(True)
+        self.assertEqual(writes, [(4, True)])
+        relay.update_state("GREEN")
+        st2.update_state("RED")  # OK / NG never touch the vacuum channels
+        self.assertTrue(relay._wanted[4])
+        self.assertNotIn(3, relay._wanted)
+        relay.set_vacuum(True)
+        st2.set_vacuum(False)
+        self.assertEqual(relay._wanted[3], True)
+        self.assertEqual(relay._wanted[4], False)
+        relay._wanted.clear()
+        writes.clear()
+        relay._redrive()  # after a reconnect: the vacuum comes back as it was
+        self.assertIn((3, True), writes)
+        self.assertEqual(relay._wanted[4], False)
+
+    def test_vacuum_role_choices(self):
+        values = [v for v, _ in roles_for(DO_ROLES, 2)]
+        self.assertIn("vacuum", values)
+        self.assertIn("vacuum@2", values)
+
     def test_each_station_drives_its_own_outputs(self):
         s = settings_mod.AppSettings()
         s.set(relay_enabled=True, relay_do_roles={"1": "ok", "2": "ng", "3": "ok@2", "4": "ng@2"},
@@ -110,6 +140,27 @@ class Files(Temp):
         self.assertEqual(jobs_mod.read_last_part(), "D92")
         self.assertEqual(jobs_mod.read_last_part(two.last_part_file), "D92-B")
         self.assertEqual(two.station_name, "Station 2")
+
+
+class PerStationRoi(Temp):
+    """Both stations run the D92 job with cameras mounted differently: each
+    keeps its own ROI in the job ("roi", "roi_s2")."""
+
+    def test_rois_saved_apart(self):
+        from app.context import AppContext
+        jobs_mod.save_part_config("D92", {"part_no": "D92", "roi": [0.1, 0.1, 0.5, 0.5]})
+        one, two = AppContext(station=1), AppContext(station=2, relay=None)
+        one.set_current_part("D92")
+        two.set_current_part("D92")
+        config = jobs_mod.load_part_config("D92")
+        self.assertEqual(two.job_roi(config), [0.1, 0.1, 0.5, 0.5])  # not drawn on station 2 yet: the job's
+        two.set_roi((0.3, 0.0, 0.9, 1.0), save_to_job=True)
+        one.set_roi((0.0, 0.2, 0.6, 0.8), save_to_job=True)
+        config = jobs_mod.load_part_config("D92")
+        self.assertEqual(config["roi"], [0.0, 0.2, 0.6, 0.8])
+        self.assertEqual(config["roi_s2"], [0.3, 0.0, 0.9, 1.0])
+        self.assertEqual(one.job_roi(config), [0.0, 0.2, 0.6, 0.8])
+        self.assertEqual(two.job_roi(config), [0.3, 0.0, 0.9, 1.0])
 
 
 class Window(Temp):

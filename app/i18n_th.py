@@ -97,6 +97,12 @@ TH = {
     "NG: confirm to continue": "NG: กดยืนยันเพื่อทำต่อ",
     "NG confirmed.": "ยืนยัน NG แล้ว",
     "Trigger ignored: confirm the NG first.": "ไม่รับทริกเกอร์: ต้องยืนยัน NG ก่อน",
+    "Trigger ignored: no glass held by the vacuum.": "ไม่รับทริกเกอร์: ยังไม่มีกระจกถูกดูดยึด",
+    "Glass held — press the trigger": "ยึดกระจกแล้ว — กดทริกเกอร์",
+    "Glass held": "ยึดกระจกแล้ว",
+    "Back OK — turn the glass over": "ด้านหลังผ่าน — พลิกกระจก",
+    "Released — remove the glass": "ปล่อยแล้ว — นำกระจกออก",
+    "Place the glass, back side up": "วางกระจก หงายด้านหลังขึ้น",
     "Found at or above Min": "พบ และไม่ต่ำกว่าค่าต่ำสุด",
     "Found below Min": "พบ แต่ต่ำกว่าค่าต่ำสุด",
     "Not found": "ไม่พบ",
@@ -292,6 +298,7 @@ TH = {
     "OK / NG: on while the Monitor shows that result (or a pulse, below).": "OK / NG: เปิดขณะหน้าตรวจแสดงผลนั้น (หรือเป็นพัลส์ ตั้งด้านล่าง)",
     "OK / NG: on while the Monitor shows that result (or a pulse, below). NG: short name: on with NG only when every required mark is OK but the short name OCR read it wrong.": "OK / NG: เปิดขณะหน้าตรวจแสดงผลนั้น (หรือเป็นพัลส์ ตั้งด้านล่าง) NG: ชื่อย่อ: เปิดพร้อม NG เฉพาะเมื่อเครื่องหมายที่ต้องมีครบทุกตัว แต่ OCR อ่านชื่อย่อผิด",
     "NG: short name": "NG: ชื่อย่อ",
+    "Vacuum (hold part)": "สุญญากาศ (ยึดชิ้นงาน)",
     "Hold = on while the result lasts. A time = a pulse of that length per result.": "ค้างไว้ = เปิดตลอดที่ผลยังอยู่ ตั้งเวลา = เปิดเป็นพัลส์ตามเวลานั้นต่อหนึ่งผล",
 
     # --- Settings: auto capture ----------------------------------------------
@@ -719,6 +726,8 @@ TH = {
     "How sure (0-1) the model must be to count a small part.": "ความมั่นใจ (0-1) ที่โมเดลต้องมีจึงจะนับชิ้นส่วนเล็ก",
     "On: one part is OK only after both its sides were checked (front, and back with all small parts), in either order. Off: each image is judged alone against Expected side.":
         "เปิด: ชิ้นงานจะ OK เมื่อตรวจครบทั้งสองด้านแล้ว (ด้านหน้า และด้านหลังที่มีชิ้นส่วนเล็กครบ) ลำดับใดก็ได้ ปิด: ตัดสินแต่ละภาพแยกกันตามด้านที่ต้องการ",
+    "With both sides: any = either side first; back_first = the back (with its small parts) must be checked before the front (vacuum-hold line).":
+        "ตรวจสองด้าน: any = ด้านไหนก่อนก็ได้, back_first = ต้องตรวจด้านหลัง (พร้อมชิ้นส่วนเล็ก) ก่อนด้านหน้า (ไลน์ที่ใช้สุญญากาศยึด)",
     "Seconds without a part before a half-checked part is forgotten (the next part starts fresh).":
         "จำนวนวินาทีที่ไม่พบชิ้นงานก่อนล้างผลที่ตรวจไปครึ่งเดียว (ชิ้นถัดไปเริ่มใหม่)",
     "Choose Pose Model": "เลือกโมเดล Pose",

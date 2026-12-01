@@ -220,6 +220,40 @@ class BothSides(unittest.TestCase):
         self.assertFalse(self.show(FRONT).ok)
 
 
+class BackFirst(unittest.TestCase):
+    """side_order back_first (vacuum-hold line): sponges first, then the front."""
+
+    def setUp(self):
+        BothSides.setUp(self)
+        self.tool.side_order = "back_first"
+
+    show = BothSides.show
+
+    def test_front_first_waits_and_is_not_remembered(self):
+        r = self.show(FRONT)
+        self.assertFalse(r.ok)
+        self.assertTrue(r.extra["waiting"])
+        self.assertFalse(r.extra["back_done"])
+        self.assertEqual(r.extra["checklist"]["next"], "BACK")
+        self.assertIsNone(r.extra["checklist"]["front"])
+        self.assertEqual(total_state([r], None), "YELLOW")
+        r = self.show(back(3))  # the earlier front doesn't count: still turn over
+        self.assertTrue(r.extra["waiting"])
+        self.assertTrue(r.extra["back_done"])
+        self.assertTrue(self.show(FRONT).ok)
+
+    def test_back_ng_at_once(self):
+        r = self.show(back(2))
+        self.assertFalse(r.ok)
+        self.assertFalse(r.extra["waiting"])
+        self.assertFalse(r.extra["back_done"])
+        self.assertEqual(total_state([r], None), "RED")
+
+    def test_default_order_is_any(self):
+        self.assertEqual(create("segment").side_order, "any")
+        self.assertEqual(create("segment").to_dict()["side_order"], "any")
+
+
 class Failures(unittest.TestCase):
     def test_no_part(self):
         res = tool_with([("sponge", 0.9, SPONGES_ON_GLASS[0])]).run(FRAME)

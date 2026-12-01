@@ -36,6 +36,7 @@ from ..jobs import inspection_types
 from ..barcode import part_label
 from ..marking.short_name import pad_box
 from ..judgement import InspectionCycle, MarkHold, held_missing, held_short_name, held_state
+from ..vacuum import VacuumCycle
 from ..gauge import (
     OK as GAUGE_OK,
     OUT_OF_SPEC,
@@ -103,6 +104,10 @@ class MonitorTab(QWidget):
         self._kinds_shown: Optional[list] = None
         # Held judgement, trigger mode and the Confirm NG latch (relay inputs).
         self._latch = InspectionCycle()
+        # Vacuum hold (a relay DO with the "vacuum" role): grabs the glass when
+        # it arrives, keeps an NG glass until a face scan.
+        self._vacuum = VacuumCycle()
+        self._vacuum_on = False
         self._mark_hold = MarkHold()
         self._pending_ng_save: bool = False
         self._gauge_hold = GaugeHold()
@@ -612,6 +617,8 @@ class MonitorTab(QWidget):
 
     def _reset_judgement(self) -> None:
         self._latch.reset()
+        self._vacuum.stop()
+        self._apply_vacuum()
         self._mark_hold.reset()
         self._gauge_hold.reset()
         self._point_smoother.reset()
@@ -647,6 +654,48 @@ class MonitorTab(QWidget):
         self._ctx.result_changed.emit(state)
         self._refresh_cycle_prompt()
 
+    # --- Vacuum hold ----------------------------------------------------
+
+    def _vacuum_used(self) -> bool:
+        relay = self._ctx.relay
+        return hasattr(relay, "has_output") and relay.has_output("vacuum")
+
+    def _apply_vacuum(self) -> None:
+        """The vacuum DO follows the cycle (off when no DO has the role)."""
+        on = self._vacuum_used() and self._vacuum.on
+        if on != self._vacuum_on:
+            self._vacuum_on = on
+            if hasattr(self._ctx.relay, "set_vacuum"):
+                self._ctx.relay.set_vacuum(on)
+            if hasattr(self, "cycle_label"):
+                self._refresh_cycle_prompt()
+
+    def _release_after_ng(self) -> None:
+        self._vacuum.face_reset()
+        self._apply_vacuum()
+
+    def _vacuum_frame(self, tool_results: list) -> Optional[dict]:
+        """Feeds the Part Check result to the vacuum; its extra (or None)."""
+        part = next((r for r in tool_results if r.kind == "segment"), None)
+        if not self._vacuum_used():
+            return part.extra if part is not None else None
+        side = part.extra.get("side") if part is not None else None
+        self._vacuum.frame(side is not None, side, time.monotonic())
+        self._apply_vacuum()
+        return part.extra if part is not None else None
+
+    def _vacuum_prompt(self) -> str:
+        if not self._vacuum_used() or not self._ctx.worker.isRunning() or self._preview:
+            return ""
+        state = self._vacuum.state
+        if state == "hold":
+            return "Glass held — press the trigger" if self._ctx.relay.has_input("trigger") else "Glass held"
+        if state == "released":
+            return "Back OK — turn the glass over" if self._vacuum._want_side == "front" else "Released — remove the glass"
+        if state == "idle":
+            return "Place the glass, back side up"
+        return ""
+
     def _refresh_cycle_prompt(self) -> None:
         cycle, relay, face = self._latch, self._ctx.relay, self._ctx.face
         self.confirm_button.setVisible(cycle.awaiting_confirm and face.button_allowed)
@@ -654,8 +703,12 @@ class MonitorTab(QWidget):
             text = "NG: scan face to reset" if face.connected else "NG: scan face to reset (scanner offline)"
         elif cycle.awaiting_confirm:
             text = "NG: confirm to continue"
+        elif cycle.armed and relay.has_input("trigger") and self._ctx.worker.isRunning() and not self._preview:
+            text = "Judging…"
+        elif self._vacuum_prompt():
+            text = self._vacuum_prompt()
         elif relay.has_input("trigger") and self._ctx.worker.isRunning() and not self._preview:
-            text = "Judging…" if cycle.armed else "Waiting for trigger"
+            text = "Waiting for trigger"
         else:
             text = ""
         self._set_warning(self.cycle_label, tr(text))
@@ -667,6 +720,9 @@ class MonitorTab(QWidget):
         if role == "confirm_ng":
             self.confirm_ng()
         elif role == "trigger":
+            if self._vacuum_used() and not self._vacuum.on and not self._latch.awaiting_confirm:
+                self._ctx.status.emit("Trigger ignored: no glass held by the vacuum.")
+                return
             if self._latch.trigger():
                 self._mark_hold.reset(time.monotonic())  # judge this part from scratch
             else:
@@ -679,6 +735,7 @@ class MonitorTab(QWidget):
             return  # face scan required (the button is hidden; belt and braces)
         if self._latch.confirm():
             self._ctx.status.emit("NG confirmed.")
+            self._release_after_ng()
             self._show_state("YELLOW")
 
     def _face_reset(self, scan) -> None:
@@ -690,6 +747,7 @@ class MonitorTab(QWidget):
         except OSError:
             pass  # the reset counts even if the log can't be written
         self._ctx.status.emit(f"NG reset by {scan.who}.")
+        self._release_after_ng()
         self._show_state("YELLOW")
 
     @Slot(bool)
@@ -1153,11 +1211,20 @@ class MonitorTab(QWidget):
             yolo_state = held_state(marks) if filters.by_marks and filters.required_classes else None
             if filters.by_gauge:
                 yolo_state = gauge_state(self._gauge_reading)
+            part_extra = self._vacuum_frame(tool_results)
+            was_armed = self._latch.armed
             state, counted = self._latch.update(
                 self._raw_state(detections, tool_results, yolo_state), self._ctx.settings["state_hold_ms"],
                 trigger_mode=relay.has_input("trigger"), confirm_ng=relay.has_input("confirm_ng") or self._ctx.face.enabled,
                 pending=(bool(detections) and any(m["ok"] is None for m in marks))
                 or (filters.by_gauge and not self._gauge_reading.read))
+            back_done = bool(part_extra and part_extra.get("back_done"))
+            if was_armed and not self._latch.armed:  # a trigger's judgement landed
+                self._vacuum.judged(state, back_done)
+                self._apply_vacuum()
+            elif not relay.has_input("trigger") and (counted or (state == "YELLOW" and back_done)):
+                self._vacuum.judged(counted or state, back_done)  # no trigger: the settled result
+                self._apply_vacuum()
             if counted:
                 self._count_cycle(counted)
             if filters.by_gauge and self._gauge_gate.update(

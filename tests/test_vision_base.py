@@ -48,6 +48,21 @@ class Crop(unittest.TestCase):
         t = DummyTool(roi=(0.25, 0.25, 0.5, 0.75), follow_position=False)
         self.assertEqual(t.crop(self.frame, Offset(dx=10, dy=10))[1], (50, 25))
 
+    def test_limited_to_the_job_roi(self):
+        """Monitor > Set ROI: a tool only looks where its area and the ROI overlap."""
+        t = DummyTool(roi=(0.0, 0.0, 1.0, 1.0))
+        t.limit = (0.25, 0.0, 0.75, 0.5)
+        patch, origin = t.crop(self.frame, Offset())
+        self.assertEqual(origin, (50, 0))
+        self.assertEqual(patch.shape[:2], (50, 100))
+        self.assertNotIn("limit", t.to_dict())  # run-time only, never saved
+
+    def test_wholly_outside_the_job_roi(self):
+        t = DummyTool(roi=(0.0, 0.0, 0.2, 0.2))
+        t.limit = (0.5, 0.5, 1.0, 1.0)
+        self.assertEqual(t.crop(self.frame, Offset())[0].size, 0)
+        self.assertEqual(t.run(self.frame).text, "empty ROI")
+
     def test_not_found_offset_ignored(self):
         t = DummyTool(roi=(0.25, 0.25, 0.5, 0.75))
         self.assertEqual(t.crop(self.frame, Offset(dx=10, found=False))[1], (50, 25))

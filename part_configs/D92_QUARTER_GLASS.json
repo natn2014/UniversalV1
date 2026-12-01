@@ -13,7 +13,12 @@
   "check_layout": false,
   "short_name_expected": "",
   "perspective": null,
-  "roi": null,
+  "roi": [
+    0.2815,
+    0.0027,
+    0.8199,
+    1.0
+  ],
   "autocapture_masters": [],
   "tools": [
     {
@@ -32,13 +37,15 @@
       "pre": [],
       "model": "weights/d92_quarter_glass_det1280_ce.pt",
       "conf": 0.5,
-      "expected_side": "\u0e2b\u0e25\u0e31\u0e07",
+      "expected_side": "back",
       "front_class": "glass_front",
       "back_class": "glass_back",
       "item_class": "sponge",
       "item_conf": 0.4,
       "both_sides": true,
-      "reset_s": 3.0
+      "reset_s": 3.0,
+      "empty_class": "clip_empty",
+      "side_order": "back_first"
     }
   ],
   "tools_gate": "AND",

@@ -145,3 +145,20 @@ class WorkerNetwork(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ToolsLimitedToRoi(unittest.TestCase):
+    """Monitor > Set ROI limits the image tools too, not only the AI model."""
+
+    def test_roi_reaches_the_tools(self):
+        from app.camera import VideoWorker
+        from app.vision import create
+        worker = VideoWorker()
+        tool = create("segment")
+        worker.set_roi((0.2, 0.0, 0.8, 1.0))
+        worker.set_tools([tool])  # tools set after the ROI
+        self.assertEqual(tool.limit, (0.2, 0.0, 0.8, 1.0))
+        worker.set_roi((0.1, 0.1, 0.9, 0.9))  # ROI changed later
+        self.assertEqual(tool.limit, (0.1, 0.1, 0.9, 0.9))
+        worker.set_roi(None)
+        self.assertIsNone(tool.limit)

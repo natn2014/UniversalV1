@@ -450,6 +450,7 @@ _EDGE = ["any", "rising", "falling"]
 CHOICES = {
     ("position", "mode"): ["2d", "x", "y"],
     ("segment", "expected_side"): ["back", "front", "any"],
+    ("segment", "side_order"): ["any", "back_first"],
     ("outline", "mode"): ["template", "shape"],
     ("area", "polarity"): ["bright", "dark"],
     ("blob_count", "polarity"): ["bright", "dark"],
@@ -550,6 +551,8 @@ PARAM_HINTS = {
     "both_sides": "On: one part is OK only after both its sides were checked (front, and back with all small parts), "
                   "in either order. Off: each image is judged alone against Expected side.",
     "reset_s": "Seconds without a part before a half-checked part is forgotten (the next part starts fresh).",
+    "side_order": "With both sides: any = either side first; back_first = the back (with its small parts) must "
+                  "be checked before the front (vacuum-hold line).",
 }
 
 
@@ -613,10 +616,13 @@ class ToolParamsForm(QWidget):
             return box
         choices = CHOICES.get((tool.kind, key)) or CHOICES.get(key)
         if choices and isinstance(value, str):
+            # The shown text may be translated ("back" -> Thai); the value
+            # saved is the item's data, never the text on screen.
             combo = QComboBox()
-            combo.addItems(choices if value in choices else [value] + choices)
-            combo.setCurrentText(value)
-            combo.currentTextChanged.connect(lambda v, k=key: self._write(k, v))
+            for choice in (choices if value in choices else [value] + choices):
+                combo.addItem(choice, choice)
+            combo.setCurrentIndex(max(0, combo.findData(value)))
+            combo.currentIndexChanged.connect(lambda i, k=key, c=combo: self._write(k, c.itemData(i)))
             return combo
         if isinstance(value, int):
             spin = QSpinBox()

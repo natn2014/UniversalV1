@@ -88,6 +88,18 @@ class AppContext(QObject):
         return source if is_network_source(source) else ""
 
     @property
+    def roi_key(self) -> str:
+        """Where this station's detection area is saved in a job: "roi" for
+        station 1, "roi_s2"... for the others (both stations can run the same
+        job with cameras mounted differently)."""
+        return "roi" if self.station <= 1 else f"roi_s{self.station}"
+
+    def job_roi(self, config: dict):
+        """This station's ROI from a job config; a station without its own
+        uses the job's "roi" (older jobs, or not drawn on this station yet)."""
+        return config.get(self.roi_key, config.get("roi"))
+
+    @property
     def station_name(self) -> str:
         return str(self.settings["station_name"]).strip() or f"Station {self.station}"
 
@@ -140,7 +152,7 @@ class AppContext(QObject):
         if changed and save_to_job and self.filters.roi is not None:
             self.set_roi(None)
             self.status.emit("Top view changed: ROI cleared, set it again on the new view.")
-        self._save_to_job(save_to_job, perspective=quad, roi=self.filters.roi)
+        self._save_to_job(save_to_job, perspective=quad, **{self.roi_key: self.filters.roi})
 
     def _save_to_job(self, save: bool, **values) -> None:
         """Writes the given keys into the current job's saved config."""
@@ -160,7 +172,7 @@ class AppContext(QObject):
         self.filters.roi = roi
         self.worker.set_roi(roi)
         self.roi_changed.emit(roi)
-        self._save_to_job(save_to_job, roi=roi)
+        self._save_to_job(save_to_job, **{self.roi_key: roi})
 
     def set_masters(self, entries, save_to_job: bool = False) -> None:
         """Sets the auto-capture master images from config entries

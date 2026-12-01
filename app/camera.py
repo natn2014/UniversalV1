@@ -303,13 +303,18 @@ class VideoWorker(QThread):
 
     def set_roi(self, roi: Optional[Roi]) -> None:
         """Detection area; the model only sees this part of the frame.
-        Read once per frame, so it takes effect on the next frame."""
+        Read once per frame, so it takes effect on the next frame. The vision
+        tools are limited to it too (Tool.limit)."""
         self._roi = roi
+        for tool in self._tools:
+            tool.limit = tuple(roi) if roi else None
 
     def set_tools(self, tools: list) -> None:
         """Rule-based vision tools (app/vision). Replaces the list reference,
         like set_roi; read once per frame."""
         self._tools = list(tools)
+        for tool in self._tools:
+            tool.limit = tuple(self._roi) if self._roi else None
         self._slow.clear()
         self._part_epoch += 1
 

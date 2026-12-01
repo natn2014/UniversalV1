@@ -254,6 +254,17 @@ class LimitsParamsCalibration(ToolsTabTest):
         self.assertEqual(self.saved_tools()[0]["threshold"], 40)
         self.assertNotIn("pre", widgets)
 
+    def test_choice_saves_value_not_translated_text(self):
+        """In Thai the combo shows "หลัง" for "back"; the job must keep "back"."""
+        tool = self.tab.add_tool("segment", (0.1, 0.1, 0.9, 0.9))
+        combo = self.tab.form.widgets["expected_side"]
+        for i in range(combo.count()):
+            combo.setItemText(i, "TH-" + combo.itemData(i))  # what the translator does to the shown text
+        combo.setCurrentIndex(combo.findData("front"))
+        self.assertEqual(tool.expected_side, "front")
+        combo.setCurrentIndex(combo.findData("back"))
+        self.assertEqual(tool.expected_side, "back")
+
     def test_form_types_for_each_param_kind(self):
         self.tab.add_tool("position", (0.55, 0.1, 0.9, 0.6))
         w = self.tab.form.widgets

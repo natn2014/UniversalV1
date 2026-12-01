@@ -152,19 +152,42 @@ Steps, `nmcli` commands and a ping check: [deploy/INSTALL.md](deploy/INSTALL.md#
 
 ## This station: devices and logins
 
-The devices on this Jetson's network (checked 2026-11-30). Two stations, **Left** and **Right**, each with its own IP camera and PATLITE tower, and one face scanner for both.
+The devices on this Jetson's network (checked 2026-12-01). Two stations on their own PoE switch, each with its own IP camera, vacuum solenoid and PATLITE tower; one face scanner and one relay board for both. The line puts the **LH glass on the right table and the RH glass on the left**, so Station 1 is labelled **Right** and Station 2 **Left** (`station_name` in each settings file).
 
 | Device | IP | Login | Notes |
 |---|---|---|---|
-| Left camera (Imou / Dahua `IPC-F22`) | `192.168.1.108` | user `admin`, password `admincctv1234` | Not PoE: own power adapter. Main stream 1920 × 1080. In the app: Settings > Camera > Source: IP camera (Dahua / Imou) |
-| Right camera (Imou / Dahua) | `192.168.1.109` (to set) | user `admin`, password `admincctv1234` | Not connected yet. A new camera comes up at `.108` too: change its IP before plugging both in |
-| Face scanner (ZKTeco SpeedFace-V3L) | `192.168.1.201` | | Factory address. ADMS push to the Jetson, port 8088. Its firmware always uses HTTPS; the app accepts that |
-| Jetson | `192.168.1.111` | | Given by the office router (DHCP): reserve it, the scanner pushes to it |
+| Station 1 "Right" camera (Imou / Dahua `IPC-F22`) | `192.168.1.109` (fixed) | user `admin`, password `admincctv1234` | Set from DHCP to `.109` over ONVIF. Main stream 1920 × 1080 H.264, **15 fps** |
+| Station 2 "Left" camera (Imou / Dahua `IPC-F22`) | `192.168.1.108` | user `admin`, password `admincctv1234` | Factory address. Main stream 1920 × 1080 H.264, **15 fps** |
+| Relay board (Waveshare Modbus POE ETH, 8 DI / 8 DO) | `192.168.1.254` | | Modbus RTU over TCP, port 4196, address 1 |
+| Face scanner (ZKTeco SpeedFace-V3L) | `192.168.1.201` | | ADMS push to the Jetson, port 8088. Its firmware always uses HTTPS; the app accepts that |
+| Jetson | `192.168.1.111` (fixed, wired) | | Internet over Wi-Fi only |
 
-- The camera's label "safety code" no longer works: use the password above.
-- Dahua / Imou cameras lock the login for about 30 minutes after 5 wrong passwords.
-- **At boot** both stations start by themselves with the job **D92_QUARTER_GLASS** and start inspecting (each station's last job; Settings > Camera > *Start inspecting when the app opens*). With no glass in view a station shows STANDBY, not NG. `./deploy/install.sh --check` lists the stations, their jobs and towers.
-- **Tower lights:** Left = Station 1, Right = Station 2. With Tower set to *Auto (USB order)*, the tower in the lower USB port (e.g. `1-2.1`) is Left and the next one is Right. To pin them: Settings > Tower & Buzzer on each station, pick its **USB port**, press **Identify** (that tower flashes yellow and beeps), then Save. A station never uses the other station's tower.
+- The camera's label "safety code" no longer works: use the password above. A new Imou camera must first be given a password (Imou Life app, or Dahua ConfigTool).
+- Dahua / Imou cameras lock the login for about 30 minutes after 5 wrong passwords. Imou cameras have no web page; their settings are reachable over ONVIF.
+- **At boot** both stations start by themselves with the job **D92_QUARTER_GLASS** and start inspecting (each station's last job; Settings > Camera > *Start inspecting when the app opens*). With no glass in view a station shows STANDBY, not NG. AI rate: 3 checks/s per station. `./deploy/install.sh --check` lists the stations, their jobs and towers.
+- **Tower lights:** with Tower set to *Auto (USB order)*, the tower in the first USB port (e.g. `1-2.1`) goes to Station 1 and the next to Station 2. To pin them: Settings > Tower & Buzzer on each station, pick its **USB port**, press **Identify** (that tower flashes yellow and beeps), then Save. A station never uses the other station's tower.
+
+### Relay I/O and vacuum hold
+
+Set on Station 1 > Settings > Relay I/O:
+
+| Channel | Station 1 "Right" | Station 2 "Left" |
+|---|---|---|
+| Trigger (judge now) | DI1 | DI2 |
+| OK signal | DO1 | DO2 |
+| Vacuum solenoid (role *Vacuum (hold part)*) | DO3 | DO4 |
+
+The cycle on each table (Part Check with `side_order` = `back_first`):
+1. The glass is placed **back side up**. The AI sees it for 0.5 s → **vacuum ON**.
+2. **Trigger** → the back is judged.
+   - 3/3 sponges → "Back OK — turn the glass over", vacuum **OFF**.
+   - Sponge missing → **NG**: tower alarm, vacuum stays **ON** (glass locked) until an allowed face scan, then OFF.
+3. The front shows → vacuum **ON** → **Trigger** → **OK**: OK DO on, vacuum **OFF**.
+4. A released glass is not grabbed again. The next grab is a new glass (no glass for 1 s), or the front after a good back.
+
+- A trigger while no glass is held is ignored.
+- **Only a glass inside the station's ROI counts.** Monitor > **Set ROI** limits the Part Check (and every image tool) to that area, so a glass carried past the table doesn't switch the vacuum on. Draw it once on each station: each keeps its own ROI in the job (`roi` for Station 1, `roi_s2` for Station 2).
+- When the app stops, or the board connection drops, every output goes OFF, so a locked NG glass is released too. The NG is still counted and logged.
 
 ## Installation
 
@@ -416,17 +439,38 @@ Jetson กล้อง IP 2 ตัว บอร์ดรีเลย์ แล�
 
 ### เครื่องนี้: อุปกรณ์และรหัสผ่าน
 
-| อุปกรณ์ | IP | การเข้าระบบ |
+ไลน์นี้วางกระจก LH ที่โต๊ะขวา และ RH ที่โต๊ะซ้าย จึงตั้งชื่อสถานี 1 = **Right** และสถานี 2 = **Left**
+
+| อุปกรณ์ | IP | การเข้าระบบ / หมายเหตุ |
 |---|---|---|
-| กล้องฝั่งซ้าย (Imou / Dahua) | `192.168.1.108` | ผู้ใช้ `admin` รหัสผ่าน `admincctv1234` (ไม่ใช่ safety code บนฉลาก) |
-| กล้องฝั่งขวา (Imou / Dahua) | `192.168.1.109` (ต้องตั้ง) | ผู้ใช้ `admin` รหัสผ่าน `admincctv1234` กล้องใหม่จะมาที่ `.108` เหมือนกัน ต้องเปลี่ยน IP ก่อนเสียบพร้อมกัน |
-| เครื่องสแกนหน้า ZKTeco | `192.168.1.201` | เชื่อมแบบ ADMS push มาที่ Jetson พอร์ต 8088 |
-| Jetson | `192.168.1.111` | ได้จากเราเตอร์ (DHCP) ควรจองไว้ |
+| กล้องสถานี 1 "Right" (Imou / Dahua) | `192.168.1.109` (ตั้งค่าคงที่) | ผู้ใช้ `admin` รหัสผ่าน `admincctv1234` · H.264 15 fps |
+| กล้องสถานี 2 "Left" (Imou / Dahua) | `192.168.1.108` | ผู้ใช้ `admin` รหัสผ่าน `admincctv1234` · H.264 15 fps |
+| บอร์ดรีเลย์ Waveshare (8 DI / 8 DO) | `192.168.1.254` | Modbus RTU over TCP พอร์ต 4196 |
+| เครื่องสแกนหน้า ZKTeco | `192.168.1.201` | ADMS push มาที่ Jetson พอร์ต 8088 |
+| Jetson | `192.168.1.111` (ค่าคงที่) | อินเทอร์เน็ตผ่าน Wi-Fi |
 
 กรอกรหัสผ่านผิด 5 ครั้ง กล้องจะล็อกการเข้าระบบประมาณ 30 นาที
 
-- **เปิดเครื่อง:** ทั้งสองสถานี (ซ้าย / ขวา) เปิดเองพร้อมงาน **D92_QUARTER_GLASS** และเริ่มตรวจทันที ถ้าไม่มีกระจกในภาพจะแสดง STANDBY ไม่ใช่ NG
-- **ไฟทาวเวอร์:** ซ้าย = สถานี 1 ขวา = สถานี 2 ถ้าตั้งเป็น *อัตโนมัติ (ตามพอร์ต USB)* ตัวที่เสียบพอร์ต USB ลำดับแรกคือซ้าย ตัวถัดไปคือขวา หรือเลือกพอร์ตเองที่ ตั้งค่า > ไฟทาวเวอร์ แล้วกด **ระบุตัว** (ไฟตัวนั้นกะพริบเหลืองและมีเสียงบี๊บ) แล้วบันทึก
+- **เปิดเครื่อง:** ทั้งสองสถานีเปิดเองพร้อมงาน **D92_QUARTER_GLASS** และเริ่มตรวจทันที ถ้าไม่มีกระจกในภาพจะแสดง STANDBY ไม่ใช่ NG
+- **ไฟทาวเวอร์:** ถ้าตั้งเป็น *อัตโนมัติ (ตามพอร์ต USB)* ตัวที่เสียบพอร์ต USB แรกเป็นของสถานี 1 ตัวถัดไปเป็นของสถานี 2 หรือเลือกพอร์ตเองที่ ตั้งค่า > ไฟทาวเวอร์ แล้วกด **ระบุตัว**
+
+**รีเลย์และสุญญากาศ:**
+
+| | สถานี 1 "Right" | สถานี 2 "Left" |
+|---|---|---|
+| ทริกเกอร์ (ตัดสิน) | DI1 | DI2 |
+| สัญญาณ OK | DO1 | DO2 |
+| โซลินอยด์สุญญากาศ | DO3 | DO4 |
+
+1. วางกระจก**หงายด้านหลังขึ้น** → AI เห็น 0.5 วินาที → **ดูดยึด**
+2. **ทริกเกอร์** → ตรวจด้านหลัง
+   - ฟองน้ำครบ 3/3 → "ด้านหลังผ่าน — พลิกกระจก" และ**ปล่อย**
+   - ไม่ครบ → **NG** ไฟทาวเวอร์เตือน กระจกถูก**ยึดค้าง**จนกว่าผู้มีสิทธิ์สแกนหน้า
+3. พลิกเป็นด้านหน้า → ดูดยึด → **ทริกเกอร์** → **OK** สัญญาณ DO OK ออก และปล่อยกระจก
+
+ถ้าปิดโปรแกรมหรือบอร์ดรีเลย์หลุด เอาต์พุตทั้งหมดจะดับ (กระจก NG จะถูกปล่อยด้วย)
+
+**นับเฉพาะกระจกที่อยู่ใน ROI ของสถานีนั้น:** หน้าตรวจ > **กำหนด ROI** จำกัดพื้นที่ตรวจ (รวมเครื่องมือภาพทุกตัว) กระจกที่ถือผ่านนอกพื้นที่จะไม่ทำให้สุญญากาศทำงาน ต้องวาด ROI แยกในแต่ละสถานี
 
 ### การติดตั้ง
 
