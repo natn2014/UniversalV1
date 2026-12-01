@@ -115,6 +115,45 @@ class Judging(unittest.TestCase):
         self.assertEqual(fills, ["green", "blue", "blue", "blue"])  # glass green, sponges blue
 
 
+
+class EmptySeats(unittest.TestCase):
+    """clip_empty: a clip seat seen without its sponge."""
+
+    def test_empty_seat_is_drawn_red_and_not_counted(self):
+        dets = back(2) + [("clip_empty", 0.8, SPONGES_ON_GLASS[2])]
+        res = tool_with(dets).run(FRAME)
+        self.assertEqual(res.value, 2)
+        self.assertFalse(res.ok)
+        self.assertEqual(res.extra["empty_seats"], 1)
+        red = [o for o in res.overlay if o["type"] == "poly" and not o.get("fill")]
+        self.assertEqual(len(red), 1)
+        self.assertFalse(red[0]["ok"])
+
+    def test_surer_empty_seat_beats_a_false_sponge(self):
+        # The old failure: an empty seat also seen as a weak sponge (0.45).
+        dets = back(2) + [("sponge", 0.45, SPONGES_ON_GLASS[2]), ("clip_empty", 0.7, SPONGES_ON_GLASS[2])]
+        res = tool_with(dets).run(FRAME)
+        self.assertEqual(res.value, 2)
+        self.assertEqual(res.extra["empty_seats"], 1)
+
+    def test_surer_sponge_beats_an_empty_seat(self):
+        dets = back(3) + [("clip_empty", 0.5, SPONGES_ON_GLASS[2])]
+        res = tool_with(dets).run(FRAME)
+        self.assertTrue(res.ok)
+        self.assertEqual(res.value, 3)
+        self.assertEqual(res.extra["empty_seats"], 0)
+
+    def test_empty_seat_off_the_glass_is_ignored(self):
+        res = tool_with(back(3) + [("clip_empty", 0.9, square(30, 30))]).run(FRAME)
+        self.assertTrue(res.ok)
+        self.assertEqual(res.extra["empty_seats"], 0)
+
+    def test_switched_off(self):
+        dets = back(3) + [("clip_empty", 0.9, SPONGES_ON_GLASS[2])]
+        res = tool_with(dets, empty_class="").run(FRAME)
+        self.assertEqual(res.value, 3)
+        self.assertEqual(res.extra["empty_seats"], 0)
+
 FRONT = [("glass_front", 0.9, GLASS)]
 
 
@@ -232,6 +271,32 @@ class EngineImgsz(unittest.TestCase):
             self.assertIsNone(_engine_imgsz(path))
             self.assertIsNone(_engine_imgsz(os.path.join(d, "missing.engine")))
 
+
+
+class BoxModel(unittest.TestCase):
+    """A detection model (no masks): each box becomes a 4-corner outline,
+    and the tool judges it like a seg model's."""
+
+    def _model(self, rows, masks=None):
+        import torch
+        from types import SimpleNamespace
+        t = torch.tensor(rows, dtype=torch.float32)  # x1 y1 x2 y2 conf cls
+        boxes = type("B", (), {"xyxy": t[:, :4], "conf": t[:, 4], "cls": t[:, 5], "__len__": lambda self: len(t)})()
+        result = SimpleNamespace(boxes=boxes, masks=masks, names={0: "glass_front", 1: "glass_back", 2: "sponge"})
+        return SimpleNamespace(predict=lambda image, **kw: [result])
+
+    def test_boxes_as_outlines(self):
+        from app.vision.segment import YoloSegPredictor
+        model = self._model([[100, 100, 900, 700, 0.9, 1], [200, 200, 240, 240, 0.8, 2],
+                             [500, 300, 540, 340, 0.7, 2], [700, 500, 740, 540, 0.6, 2]])
+        dets = YoloSegPredictor(model)(np.zeros((800, 1000, 3), np.uint8), 0.25)
+        self.assertEqual([d[0] for d in dets], ["glass_back", "sponge", "sponge", "sponge"])
+        self.assertEqual(dets[0][2].tolist(), [[100, 100], [900, 100], [900, 700], [100, 700]])
+        tool = create("segment", expected_side="back", both_sides=False, low=3, high=3)
+        tool.predictor = YoloSegPredictor(model)
+        res = tool.run(np.zeros((800, 1000, 3), np.uint8))
+        self.assertTrue(res.ok)
+        self.assertEqual(int(res.value), 3)
 
 if __name__ == "__main__":
     unittest.main()

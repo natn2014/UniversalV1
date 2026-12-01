@@ -90,7 +90,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     from ultralytics import YOLO
-    model = YOLO(str(args.model), task="segment")
+    model = YOLO(str(args.model))  # segmentation or detection
     predictor = YoloSegPredictor(model, args.imgsz or _train_imgsz(model))
     rules = parse_expect(args.expect)
     args.out.mkdir(parents=True, exist_ok=True)

@@ -36,7 +36,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("dataset", type=Path)
     ap.add_argument("--model", default="yolo26n-seg.pt",
-                    help="start from this .pt (seg base model, downloaded once, or an earlier best.pt)")
+                    help="start from this .pt (seg base model, downloaded once, or an earlier best.pt); "
+                         "a detection model (e.g. yolo26n.pt) on a dataset from tools/seg_to_det.py trains boxes")
     ap.add_argument("--name", default="seg", help="run folder: DATASET/runs/<name>")
     ap.add_argument("--epochs", type=int, default=150)
     ap.add_argument("--imgsz", type=int, default=1280)
@@ -71,8 +72,8 @@ def main(argv=None) -> int:
         if not Path(model_path).exists() and local.exists():
             model_path = str(local)
         model = YOLO(model_path)
-        if getattr(model, "task", "segment") != "segment":
-            raise SystemExit(f"{args.model} is not a segmentation model (use a *-seg.pt)")
+        if getattr(model, "task", None) not in ("segment", "detect"):
+            raise SystemExit(f"{args.model} is not a segmentation or detection model")
         results = model.train(
             data=str(data_yaml), epochs=args.epochs, imgsz=args.imgsz, batch=args.batch,
             device=args.device, project=str(ds / "runs"), name=args.name, exist_ok=True,

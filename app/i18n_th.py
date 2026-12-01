@@ -714,6 +714,8 @@ TH = {
     "Model class name of the part seen from the front.": "ชื่อคลาสของโมเดลสำหรับชิ้นงานด้านหน้า",
     "Model class name of the part seen from the back.": "ชื่อคลาสของโมเดลสำหรับชิ้นงานด้านหลัง",
     "Model class name of the small parts to count on the back side.": "ชื่อคลาสของโมเดลสำหรับชิ้นส่วนเล็กที่นับบนด้านหลัง",
+    "Model class name of an empty clip seat (no sponge). Shown red; a sponge on a surer empty seat is not counted. Empty = not used.":
+        "ชื่อคลาสของโมเดลสำหรับช่องคลิปที่ไม่มีฟองน้ำ แสดงเป็นสีแดง ถ้าโมเดลมั่นใจว่าเป็นช่องว่างมากกว่า จะไม่นับฟองน้ำตรงนั้น เว้นว่าง = ไม่ใช้",
     "How sure (0-1) the model must be to count a small part.": "ความมั่นใจ (0-1) ที่โมเดลต้องมีจึงจะนับชิ้นส่วนเล็ก",
     "On: one part is OK only after both its sides were checked (front, and back with all small parts), in either order. Off: each image is judged alone against Expected side.":
         "เปิด: ชิ้นงานจะ OK เมื่อตรวจครบทั้งสองด้านแล้ว (ด้านหน้า และด้านหลังที่มีชิ้นส่วนเล็กครบ) ลำดับใดก็ได้ ปิด: ตัดสินแต่ละภาพแยกกันตามด้านที่ต้องการ",

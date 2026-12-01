@@ -6,6 +6,15 @@ the best glass mask tells the side, and the clip-seal sponges whose centre
 lies on that glass are counted. Sponges elsewhere in the area (the parts bin
 next to the station) are ignored.
 
+Optional `empty_class` (clip_empty): a clip seat seen WITHOUT its sponge. It
+is drawn as a red ring (which sponge is missing), and a sponge whose centre
+lies on an empty seat the model is surer about is not counted. Models
+without that class work as before.
+
+A plain detection model (boxes, same class names) works too: each box is
+used as a 4-corner outline. It is faster; the box of a part lying at an
+angle is larger than the part, so keep the parts bin out of the area.
+
 The value is the item count, judged against low / high (default 3..3). The
 side must match `expected_side` ("back", "front" or "any"); on the front side
 the items cannot be seen, so the count is not judged there.
@@ -39,8 +48,9 @@ class SegPredictor(Protocol):
 
 
 class YoloSegPredictor:
-    """An Ultralytics segmentation model; calls are serialised (the slow-tool
-    thread and the Tools tab's frozen-frame run may overlap)."""
+    """An Ultralytics segmentation model (outlines from its masks) or
+    detection model (outlines = the boxes); calls are serialised (the
+    slow-tool thread and the Tools tab's frozen-frame run may overlap)."""
 
     def __init__(self, model, imgsz: Optional[int] = None) -> None:
         self._model = model
@@ -57,12 +67,16 @@ class YoloSegPredictor:
         if not results:
             return out
         r = results[0]
-        if r.masks is None or r.boxes is None or len(r.boxes) == 0:
+        if r.boxes is None or len(r.boxes) == 0:
             return out
         names = r.names
         cls = r.boxes.cls.cpu().numpy().astype(int)
         confs = r.boxes.conf.cpu().numpy()
-        polys = r.masks.xy  # list of (N, 2) arrays in original image pixels
+        if r.masks is not None:
+            polys = r.masks.xy  # list of (N, 2) arrays in original image pixels
+        else:  # detection model: the box as a 4-corner outline
+            polys = [np.array([[x1, y1], [x2, y1], [x2, y2], [x1, y2]], np.float32)
+                     for x1, y1, x2, y2 in r.boxes.xyxy.cpu().numpy()]
         for i in np.argsort(-confs):
             poly = np.asarray(polys[i], np.float32)
             if len(poly) < 3:
@@ -110,9 +124,9 @@ def get_predictor(path) -> YoloSegPredictor:
             from ..optional_deps import YOLO
             if YOLO is None:
                 raise RuntimeError("Ultralytics not installed")
-            model = YOLO(key, task="segment")
-            if getattr(model, "task", "segment") != "segment":
-                raise RuntimeError(f"{path.name} is not a segmentation model")
+            model = YOLO(key)  # .pt and .engine files carry their task
+            if getattr(model, "task", None) not in ("segment", "detect"):
+                raise RuntimeError(f"{path.name} is not a segmentation or detection model")
             imgsz = _train_imgsz(model) or (_engine_imgsz(key) if key.endswith(".engine") else None)
             _MODELS[key] = YoloSegPredictor(model, imgsz)
         return _MODELS[key]
@@ -144,7 +158,7 @@ class SegmentTool(Tool):
     PARAMS = {
         "model": "", "conf": 0.5, "expected_side": "back",
         "front_class": "glass_front", "back_class": "glass_back", "item_class": "sponge",
-        "item_conf": 0.4, "both_sides": True, "reset_s": 3.0,
+        "empty_class": "clip_empty", "item_conf": 0.4, "both_sides": True, "reset_s": 3.0,
     }
     DEFAULT_LOW = 3.0
     DEFAULT_HIGH = 3.0
@@ -161,13 +175,14 @@ class SegmentTool(Tool):
 
     def measure(self, patch: np.ndarray) -> Dict[str, Any]:
         """{side, glass (poly, conf), items [(poly, conf, centre)], outside
-        (items not on the glass)}; side is None when no part is found."""
+        (items not on the glass), empty [(poly, conf, centre)] (empty seats on
+        the glass)}; side is None when no part is found."""
         conf = min(float(self.conf), float(self.item_conf))
         detections = self._predictor()(patch, conf)
         glasses = [d for d in detections
                    if d[0] in (self.front_class, self.back_class) and d[1] >= float(self.conf)]
         if not glasses:
-            return {"side": None, "glass": None, "items": [], "outside": []}
+            return {"side": None, "glass": None, "items": [], "outside": [], "empty": []}
         name, gconf, gpoly = max(glasses, key=lambda d: d[1])
         side = "front" if name == self.front_class else "back"
         # The convex outline plus a margin: a seg mask is coarse at the thin
@@ -175,13 +190,26 @@ class SegmentTool(Tool):
         hull = cv2.convexHull(gpoly.astype(np.float32)).reshape(-1, 2)
         x, y, w, h = cv2.boundingRect(hull)
         margin = 0.04 * float(np.hypot(w, h))
+        empty_class = str(getattr(self, "empty_class", "") or "")
+        empty = []
+        if empty_class:
+            for cls, c, poly in detections:
+                if cls == empty_class and c >= float(self.item_conf):
+                    centre = poly_centroid(poly)
+                    if inside(hull, centre, margin):
+                        empty.append((poly, c, centre))
         items, outside = [], []
         for cls, c, poly in detections:
             if cls != self.item_class or c < float(self.item_conf):
                 continue
             centre = poly_centroid(poly)
+            # The same seat called both "sponge" and "empty": the surer call wins.
+            if any(ec > c and inside(ep, centre, 0) for ep, ec, _ in empty):
+                continue
             (items if inside(hull, centre, margin) else outside).append((poly, c, centre))
-        return {"side": side, "glass": (gpoly, gconf), "items": items, "outside": outside}
+        # ...and an empty seat that lost to a sponge is not drawn.
+        empty = [e for e in empty if not any(c >= e[1] and inside(e[0], ctr, 0) for _, c, ctr in items)]
+        return {"side": side, "glass": (gpoly, gconf), "items": items, "outside": outside, "empty": empty}
 
     # --- Both sides of one part ------------------------------------------
     # With `both_sides`, one part is OK only after its front AND its back
@@ -269,6 +297,9 @@ class SegmentTool(Tool):
         for poly, c, (cx, cy) in items:
             overlay.append({**overlay_item("poly", poly.tolist(), count_ok), "fill": "blue"})
             overlay.append(overlay_item("circle", [cx, cy, 6], count_ok))
+        if side == "back":
+            for poly, c, (cx, cy) in m.get("empty", []):  # where a sponge is missing
+                overlay.append(overlay_item("poly", poly.tolist(), False, f"empty {c:.2f}"))
         if self.both_sides:
             seen_front, back_count = s["front"], s["back_count"]
         else:
@@ -285,6 +316,7 @@ class SegmentTool(Tool):
         }
         extra = {"side": side, "side_conf": gconf, "count": n, "waiting": waiting, "checklist": checklist,
                  "item_confs": [round(c, 3) for _, c, _ in items], "outside": len(m["outside"]),
+                 "empty_seats": len(m.get("empty", [])),
                  "reason": "" if ok else ("wrong side" if not side_ok else "item count" if not count_ok
                                            else "other side not checked yet")}
         return self.result(n, overlay=overlay, text=text, extra=extra, ok=ok)

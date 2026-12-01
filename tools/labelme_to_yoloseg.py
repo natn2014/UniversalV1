@@ -1,7 +1,7 @@
 """Builds a YOLO segmentation dataset from labelme / X-AnyLabeling polygons.
 
     .venv/bin/python tools/labelme_to_yoloseg.py D92-Image/D92 datasets/d92_seg \\
-        [--classes glass_front,glass_back,sponge] [--val 0.2] [--max-side 2048] [--seed 0]
+        [--classes glass_front,glass_back,sponge,clip_empty] [--val 0.2] [--max-side 2048] [--seed 0]
 
 SRC holds the photos and, next to each, the <stem>.json that X-AnyLabeling or
 labelme saved (polygon shapes; a rectangle counts as a 4-point polygon).
@@ -31,7 +31,9 @@ from pathlib import Path
 import cv2
 import yaml
 
-DEFAULT_CLASSES = ["glass_front", "glass_back", "sponge"]
+# clip_empty = a clip seat without its sponge. Last, so the first three keep
+# their numbers (older 3-class models and labels stay valid).
+DEFAULT_CLASSES = ["glass_front", "glass_back", "sponge", "clip_empty"]
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp"}
 
 

@@ -544,6 +544,8 @@ PARAM_HINTS = {
     "front_class": "Model class name of the part seen from the front.",
     "back_class": "Model class name of the part seen from the back.",
     "item_class": "Model class name of the small parts to count on the back side.",
+    "empty_class": "Model class name of an empty clip seat (no sponge). Shown red; a sponge on a surer empty "
+                   "seat is not counted. Empty = not used.",
     "item_conf": "How sure (0-1) the model must be to count a small part.",
     "both_sides": "On: one part is OK only after both its sides were checked (front, and back with all small parts), "
                   "in either order. Off: each image is judged alone against Expected side.",
