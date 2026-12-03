@@ -60,7 +60,8 @@ SECTIONS = (
 )
 MACHINE_SECTIONS = {k for k, _, _ in SECTIONS[0][1]}
 NAV_WIDTH = 186
-FORM_WIDTH = 536
+FORM_WIDTH = 536  # the settings column at most; it shrinks to FORM_MIN_WIDTH on a 1024-wide screen
+FORM_MIN_WIDTH = 436
 # The job config keys this tab owns; Save writes these into the job file.
 JOB_KEYS = ("model_path", "confidence_threshold", "max_detections", "target_class_1", "target_class_2",
             "target_gate", "selected_classes", "judge_mode", "required_classes", "mark_conf", "check_layout",
@@ -514,7 +515,7 @@ class SettingsTab(QWidget):
         nav_layout.addStretch(1)
 
         self.preview = VideoView()
-        self.preview.setMinimumSize(320, 240)
+        self.preview.setMinimumSize(240, 180)  # the 1024 x 768 kiosk: form + preview must fit
         self.preview_info = QLabel("Live camera: opens with this tab")
         self.preview_info.setObjectName("hint")
         self.preview_info.setWordWrap(True)
@@ -526,12 +527,15 @@ class SettingsTab(QWidget):
         preview_column = QVBoxLayout()
         preview_column.addWidget(preview_frame, 1)
         preview_column.addWidget(self.preview_info)
-        self.pages.setFixedWidth(FORM_WIDTH)
+        # Wide screen: a FORM_WIDTH column; 1024 wide: narrower, so the window
+        # (as wide as its widest tab) still fits the kiosk screen.
+        self.pages.setMinimumWidth(FORM_MIN_WIDTH)
+        self.pages.setMaximumWidth(FORM_WIDTH)
 
         content = QHBoxLayout()
         content.addWidget(nav)
-        content.addWidget(self.pages)
-        content.addLayout(preview_column, 1)
+        content.addWidget(self.pages, 3)
+        content.addLayout(preview_column, 2)
 
         bottom, bottom_layout = bottom_bar()
         self.unsaved_label = QLabel()

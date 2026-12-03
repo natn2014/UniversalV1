@@ -136,3 +136,33 @@ Each photo judged alone with the `.pt`, full frame:
   over the slow link. `tools/export_trt.py` now sets `YOLO_AUTOINSTALL=false`; Ultralytics then
   only warns and builds with the system TensorRT 11. No stray `tensorrt_cu13_*` packages are left
   behind.
+
+## 2026-12-03: check rate, power mode, 1024-wide screen
+
+### Part Check rate (from `0e978e9`)
+- Part Check now has its own rate, `part_check_hz` (default 10/s), used when it is the job's only slow tool.
+  At 10/s per station (20/s total) the GPU would be busy about 55 % of the time, so it is set to **5/s on both
+  stations** (in their settings files, not in git). One station at 5/s: GPU 24 %, 0 over-current events.
+
+### Power loss and power mode
+- The Jetson lost power right after a 60 s load test (no shutdown record; `last -x` shows "crash"). After
+  the restart, `nvpmodel` read **MAXN_SUPER**, not the 25 W the installer sets (it read 25 W on 11-30 and
+  12-01). Set back with `sudo nvpmodel -m 1` (25 W, no restart needed). The supply / cable is still to be
+  checked. The cause isn't proven: the journal isn't kept across boots.
+- Cameras back to **25 fps** (H.264 1080p, GOV 50): Right `.109` done. Left `.108` was unplugged on
+  purpose, so it is still 15 fps until it is set again. One camera at 25 fps, 5/s, 25 W: 0 over-current events
+  in 30 s, ~10.3 W. Both cameras at 25 fps are still to be measured.
+
+### UI wider than the 1024 × 768 screen
+- `0e978e9` fixed the Settings column at 536 px (was 436). With the section list and the preview (at least 320 px), the
+  Settings tab needed 1080 px. A tab widget is as wide as its widest page, so every tab (Monitor too)
+  became 1102 px on the 1024 screen.
+- Now the column is 436–536 px (stretch 3) and the preview at least 240 × 180 (stretch 2). On a wide screen
+  it looks as `0e978e9` intended. Rendered every tab at 1024 × 768, EN and TH: the window needs at most
+  1012 × 767, and nothing is cut.
+
+### Tools
+- `tools/onvif_camera.py` (standard library): `info`, `video`, `fps N`, `set-ip ADDR` for the Imou / Dahua
+  cameras, which have no web page. Requests are signed with the camera's own clock. The password comes from
+  `--password` or `CAMERA_PASSWORD`. Try a password once: the account locks after about 5 wrong ones.
+- D92 job: Part Check glass `conf` 0.5 → 0.4 (changed on the station in the Tools tab).

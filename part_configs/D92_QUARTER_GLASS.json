@@ -36,15 +36,15 @@
       "follow_position": true,
       "pre": [],
       "model": "weights/d92_quarter_glass_det1280_ce.pt",
-      "conf": 0.5,
+      "conf": 0.4,
       "expected_side": "back",
       "front_class": "glass_front",
       "back_class": "glass_back",
       "item_class": "sponge",
+      "empty_class": "clip_empty",
       "item_conf": 0.4,
       "both_sides": true,
       "reset_s": 3.0,
-      "empty_class": "clip_empty",
       "side_order": "back_first"
     }
   ],
