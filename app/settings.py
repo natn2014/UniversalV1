@@ -46,6 +46,9 @@ DEFAULT_APP_SETTINGS = {
     # OCR / code tools run at most this often, in their own thread, so the
     # live view stays smooth.
     "slow_tool_hz": 2.0,
+    # The rate used instead when Part Check is the only slow tool of the job:
+    # it is a fast model, and 2 Hz makes detection look sluggish.
+    "part_check_hz": 10.0,
     # Camera image adjustments (app/image_adjust.py): how the camera is
     # mounted (mirror / flip) and colour enhancement, before anything sees it.
     "camera_mirror": False,

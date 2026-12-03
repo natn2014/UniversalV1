@@ -258,6 +258,9 @@ TH = {
         "เครื่องหมายบังคับ: เมื่อพบ OK แล้วจะค้าง OK นานเท่านี้ หลุดไปหนึ่งสองเฟรม (แสงสะท้อน มือผ่าน) จะไม่เป็น NG จะเป็น NG เมื่อไม่พบนานกว่านี้ 0 = ปิด",
     "Minimum time between STANDBY / OK / NG changes (0 = off)": "เวลาขั้นต่ำระหว่างการเปลี่ยน รอ / OK / NG (0 = ปิด)",
     "OCR / code rate:": "ความถี่ OCR / โค้ด:",
+    "Part Check rate:": "ความถี่ตรวจชิ้นงาน:",
+    "How many times a second Part Check (AI Seg) looks at the part. Used when the job has no OCR or code tools; otherwise the OCR / code rate applies. The camera frame rate also limits it.":
+        "จำนวนครั้งต่อวินาทีที่ Part Check (AI Seg) ตรวจชิ้นงาน ใช้เมื่องานไม่มีเครื่องมือ OCR หรือโค้ด ไม่เช่นนั้นใช้ความถี่ OCR / โค้ด และถูกจำกัดด้วยเฟรมเรตของกล้อง",
     "OCR and code tools run this often in the background; the live view keeps its full frame rate":
         "เครื่องมือ OCR และโค้ดทำงานเบื้องหลังตามความถี่นี้ ภาพสดยังเต็มความเร็ว",
     "How the buzzer sounds while the result is NG.": "รูปแบบเสียงเตือนขณะผลเป็น NG",

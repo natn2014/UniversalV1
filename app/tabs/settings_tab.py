@@ -60,7 +60,7 @@ SECTIONS = (
 )
 MACHINE_SECTIONS = {k for k, _, _ in SECTIONS[0][1]}
 NAV_WIDTH = 186
-FORM_WIDTH = 436
+FORM_WIDTH = 536
 # The job config keys this tab owns; Save writes these into the job file.
 JOB_KEYS = ("model_path", "confidence_threshold", "max_detections", "target_class_1", "target_class_2",
             "target_gate", "selected_classes", "judge_mode", "required_classes", "mark_conf", "check_layout",
@@ -168,6 +168,15 @@ class SettingsTab(QWidget):
         self.slow_tool_spinbox.setValue(settings["slow_tool_hz"])
         self.slow_tool_spinbox.valueChanged.connect(self._on_slow_tool_hz_changed)
         attach_numpad(self.slow_tool_spinbox, "Slow Tool Rate")
+
+        self.part_check_spinbox = QDoubleSpinBox()
+        self.part_check_spinbox.setRange(1.0, 30.0)
+        self.part_check_spinbox.setSingleStep(1.0)
+        self.part_check_spinbox.setDecimals(1)
+        self.part_check_spinbox.setSuffix(" Hz")
+        self.part_check_spinbox.setValue(settings["part_check_hz"])
+        self.part_check_spinbox.valueChanged.connect(self._on_part_check_hz_changed)
+        attach_numpad(self.part_check_spinbox, "Part Check Rate")
 
         self.autocapture_max_spinbox = self._make_setting_spinbox(
             "autocapture_max_images", 1, 100000, 50, " images")
@@ -352,6 +361,7 @@ class SettingsTab(QWidget):
         slow_hint.setObjectName("hint")
         slow_hint.setWordWrap(True)
         tower_body.addWidget(slow_hint)
+        tower_body.addLayout(row(tip_label("Part Check rate:", "How many times a second Part Check (AI Seg) looks at the part. Used when the job has no OCR or code tools; otherwise the OCR / code rate applies. The camera frame rate also limits it.", self.part_check_spinbox), None, self.part_check_spinbox))
 
         autocapture_card, autocapture_body = make_card("Auto Capture", icon="autocapture")
         autocapture_body.addLayout(row(tip_label("Max images per job:", "Auto Capture stops after saving this many images for the job.", self.autocapture_max_spinbox), None, self.autocapture_max_spinbox))
@@ -781,6 +791,7 @@ class SettingsTab(QWidget):
         self.state_hold_spinbox.setValue(settings["state_hold_ms"])
         self.mark_hold_spinbox.setValue(settings["mark_hold_ms"])
         self.slow_tool_spinbox.setValue(settings["slow_tool_hz"])
+        self.part_check_spinbox.setValue(settings["part_check_hz"])
         self.autocapture_max_spinbox.setValue(settings["autocapture_max_images"])
         self.autocapture_threshold_spinbox.setValue(settings["autocapture_threshold"])
         self.autocapture_interval_spinbox.setValue(settings["autocapture_interval_ms"])
@@ -827,6 +838,11 @@ class SettingsTab(QWidget):
     def _on_slow_tool_hz_changed(self, hz: float) -> None:
         self._ctx.settings.set(slow_tool_hz=hz)
         self._ctx.worker.set_slow_hz(hz)
+
+    @Slot(float)
+    def _on_part_check_hz_changed(self, hz: float) -> None:
+        self._ctx.settings.set(part_check_hz=hz)
+        self._ctx.worker.set_part_check_hz(hz)
 
     @Slot(int)
     def _on_camera_changed(self, index: int) -> None:

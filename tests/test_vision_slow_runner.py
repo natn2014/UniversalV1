@@ -144,6 +144,26 @@ class WorkerVision(unittest.TestCase):
         back = self.worker._run_vision(scene(), self.worker._tools)
         self.assertTrue(back[1].extra["pending"])
 
+    def submitted_hz(self, kinds):
+        """The rate _run_vision asks the slow runner for, with these slow tools."""
+        asked = []
+        self.worker.set_slow_hz(2.0)
+        self.worker.set_part_check_hz(12.0)
+        self.worker._slow.due = lambda now, hz: asked.append(hz) or False
+        tools = []
+        for kind in kinds:
+            tool = Sleepy(name=kind, roi=(0.4, 0.62, 0.7, 0.88))
+            tool.kind = kind
+            tools.append(tool)
+        self.worker._run_vision(scene(), tools)
+        return asked[0]
+
+    def test_part_check_alone_uses_its_own_rate(self):
+        self.assertEqual(self.submitted_hz(["segment"]), 12.0)
+
+    def test_with_ocr_the_ocr_rate_applies(self):
+        self.assertEqual(self.submitted_hz(["segment", "ocr"]), 2.0)
+
     def test_fast_loop_is_not_blocked(self):
         start = time.perf_counter()
         for _ in range(10):

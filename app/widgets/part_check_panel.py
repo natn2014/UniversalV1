@@ -67,6 +67,11 @@ class PartCheckPanel(QWidget):
         self.hint.setContentsMargins(0, 0, 10, 0)
         body.addWidget(self.hint)
         self._compact = False
+        self.speed = QLabel()  # measured check rate and model time
+        self.speed.setObjectName("hint")
+        self.speed.setAlignment(Qt.AlignCenter)
+        self.speed.setProperty("_i18n_skip", True)
+        body.addWidget(self.speed)
         self._rows: List[tuple] = []  # (name label, chip label)
         self._last: Optional[ToolResult] = None
         self._item_class = "sponge"
@@ -115,6 +120,10 @@ class PartCheckPanel(QWidget):
             "verdict": "NONE", "next": ""}
         if result is not None and "checklist" not in result.extra:
             cl = dict(cl, verdict="NONE")  # an error / no part without memory
+        extra = result.extra if result is not None else {}
+        rate, ms = extra.get("rate_hz"), extra.get("ms")
+        self.speed.setText(f"{rate:.1f} Hz  ·  {ms:.0f} ms" if rate and ms is not None else "")
+        self.speed.setVisible(bool(self.speed.text()))
         items = cl["items"]
         rows = [(tr("Glass front side"), cl["front"]), (tr("Glass back side"), cl["back"])]
         name = tr(item_name(item_class))

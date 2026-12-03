@@ -218,6 +218,7 @@ class VideoWorker(QThread):
         self._part_no: Optional[str] = None
         self._slow = SlowToolRunner()
         self._slow_hz = 2.0
+        self._part_check_hz = 10.0
         # Goes up each time a part arrives (Position Adjustment lost -> found)
         # or the tools change; a slow result only counts within its epoch.
         self._part_epoch = 0
@@ -322,6 +323,10 @@ class VideoWorker(QThread):
         """How often the slow tools (OCR, codes) may run, in their own thread."""
         self._slow_hz = max(0.1, float(hz))
 
+    def set_part_check_hz(self, hz: float) -> None:
+        """The rate when the only slow tools are Part Check (AI seg)."""
+        self._part_check_hz = max(0.1, float(hz))
+
     def set_mm_per_px(self, value: Optional[float]) -> None:
         self._mm_per_px = value
 
@@ -362,7 +367,9 @@ class VideoWorker(QThread):
         if not slow_tools or not offset.found:
             return results
         now = time.monotonic()
-        hz = self._slow_hz
+        # OCR / code tools share the thread, so with them their rate applies.
+        only_part_check = all(t.kind == "segment" for t in slow_tools)
+        hz = self._part_check_hz if only_part_check else self._slow_hz
         if self._slow.due(now, hz):
             self._slow.submit(frame.copy(), offset, tools, self._part_epoch, now,
                               self._mm_per_px, self._part_no)
@@ -578,15 +585,6 @@ class VideoWorker(QThread):
                 offset_detections(detections, x1, y1)
                 self._read_short_name(frame, detections)
 
-            elapsed = time.perf_counter() - start_time
-
-            if elapsed < frame_period:
-                time.sleep(frame_period - elapsed)
-            else:
-                frames_to_skip = int(elapsed / frame_period) - 1
-                for _ in range(max(0, frames_to_skip)):
-                    cap.grab()
-
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             h, w, ch = rgb.shape
             bytes_per_line = ch * w
@@ -594,6 +592,15 @@ class VideoWorker(QThread):
             # numpy buffer that gets overwritten/freed on the next iteration.
             image = QImage(rgb.data, w, h, bytes_per_line, QImage.Format_RGB888).copy()
             self.frame_ready.emit(image, detections, tool_results)
+
+            # Pace after sending, so the frame is not held back by the wait.
+            elapsed = time.perf_counter() - start_time
+            if elapsed < frame_period:
+                time.sleep(frame_period - elapsed)
+            else:
+                frames_to_skip = int(elapsed / frame_period) - 1
+                for _ in range(max(0, frames_to_skip)):
+                    cap.grab()
 
         if cap is not None:
             cap.release()

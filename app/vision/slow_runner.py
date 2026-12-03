@@ -36,6 +36,7 @@ class SlowToolRunner:
         self._stopping = False
         self._thread: Optional[threading.Thread] = None
         self.last_run_s = 0.0
+        self.last_interval_s = 0.0  # between the last two submits: the real check rate
 
     def due(self, now: float, hz: float) -> bool:
         """True when idle and at least 1/hz seconds after the last submit."""
@@ -48,6 +49,8 @@ class SlowToolRunner:
         """Hands over a frame the caller no longer touches (pass a copy)."""
         with self._cond:
             self._request = (frame, offset, list(tools), mm_per_px, part_no, epoch, now, self._generation)
+            gap = now - self._last_submit
+            self.last_interval_s = gap if gap != float("inf") else 0.0
             self._last_submit = now
             self._stopping = False  # a thread still finishing after stop() keeps serving
             if self._thread is None or not self._thread.is_alive():
@@ -65,7 +68,9 @@ class SlowToolRunner:
             results, result_epoch, submitted_at = latest
             age = now - submitted_at
             if result_epoch == epoch and age <= max_age:
-                return [dataclasses.replace(r, extra={**r.extra, "slow": True, "age_ms": age * 1000.0})
+                rate = 1.0 / self.last_interval_s if self.last_interval_s > 0 else 0.0
+                return [dataclasses.replace(r, extra={**r.extra, "slow": True, "age_ms": age * 1000.0,
+                                                      "rate_hz": rate})
                         for r in results]
         return [pending_result(t) for t in slow_tools]
 

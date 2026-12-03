@@ -55,6 +55,7 @@ class AppContext(QObject):
         self.worker = VideoWorker()
         self.worker.set_resolution(parse_resolution(self.settings["camera_resolution"]))
         self.worker.set_slow_hz(self.settings["slow_tool_hz"])
+        self.worker.set_part_check_hz(self.settings["part_check_hz"])
         self.worker.set_image_adjust(ImageAdjust.from_settings(self.settings))
         self.settings.changed.connect(self._on_settings_changed)
         self.tower = TowerController(self.settings, self, station=station)
