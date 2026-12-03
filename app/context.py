@@ -109,6 +109,11 @@ class AppContext(QObject):
         return self.worker._model_path
 
     def _on_settings_changed(self, keys: list) -> None:
+        # The AI check rates (also when copied from another station, or reverted).
+        if "slow_tool_hz" in keys:
+            self.worker.set_slow_hz(self.settings["slow_tool_hz"])
+        if "part_check_hz" in keys:
+            self.worker.set_part_check_hz(self.settings["part_check_hz"])
         if any(k.startswith("camera_") and k != "camera_resolution" for k in keys):
             self.worker.set_image_adjust(ImageAdjust.from_settings(self.settings))
 

@@ -186,6 +186,36 @@ class Window(Temp):
             for page in win.pages:
                 page.shutdown()
 
+    def test_check_rates_are_shared(self):
+        """One GPU: the Part Check and OCR rates are one value for every
+        station; a change or a Save on either page reaches the other."""
+        from app.main_window import MainWindow, StationsWindow
+        settings_mod.save_app_settings({"stations": 2, "part_check_hz": 1.0, "slow_tool_hz": 3.0})
+        settings_mod.save_app_settings({"part_check_hz": 5.0}, self.root / "app_settings_s2.json")
+        win = StationsWindow(MainWindow(), 2)
+        try:
+            one, two = (p.ctx for p in win.pages)
+            self.assertEqual(two.settings["part_check_hz"], 1.0)  # station 1 wins at start
+            self.assertEqual(two.worker._part_check_hz, 1.0)
+            self.assertEqual(settings_mod.load_app_settings(self.root / "app_settings_s2.json")["part_check_hz"], 1.0)
+            win.pages[1].settings_tab.part_check_spinbox.setValue(6.0)  # changed on station 2's page
+            self.assertEqual(one.settings["part_check_hz"], 6.0)
+            self.assertEqual(one.worker._part_check_hz, 6.0)
+            self.assertEqual(win.pages[0].settings_tab.part_check_spinbox.value(), 6.0)
+            two.settings.set(camera_ip="10.0.0.9")  # an unrelated unsaved edit stays unsaved
+            one.settings.commit()  # Save on station 1 saves the shared rate for station 2 too
+            saved2 = settings_mod.load_app_settings(self.root / "app_settings_s2.json")
+            self.assertEqual(saved2["part_check_hz"], 6.0)
+            self.assertNotEqual(saved2["camera_ip"], "10.0.0.9")
+            one.settings.set(slow_tool_hz=2.0)
+            one.settings.revert()  # Revert goes back on both
+            self.assertEqual(two.settings["slow_tool_hz"], 3.0)
+        finally:
+            for page in win.pages:
+                page.ctx.settings.revert()  # nothing unsaved: closing must not ask
+            for page in win.pages:
+                page.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

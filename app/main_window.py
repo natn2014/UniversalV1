@@ -28,6 +28,7 @@ from .tabs.tools_tab import ToolsTab
 from .tabs.train_tab import TrainTab
 from .i18n import LANGUAGES, tr, translator
 from .paths import MAX_STATIONS
+from .settings import SHARED_KEYS
 from .theme import NG_RED, OK_GREEN, STANDBY_YELLOW
 from .theme import DARK_INDUSTRIAL_QSS, HintWrapper, badge_icon, make_flag_icon, make_icon
 from .widgets.barcode_scan import BarcodeScanDialog
@@ -385,6 +386,7 @@ class StationsWindow(QWidget):
         relay, face = first.ctx.relay_controller, first.ctx.face
         self.pages = [first] + [MainWindow(station=n, relay=relay, face=face) for n in range(2, stations + 1)]
         self.ctx = first.ctx  # language etc. come from station 1
+        self._share_rates()
         self.stack = QStackedWidget()
         bar = QHBoxLayout()
         bar.setContentsMargins(6, 4, 6, 0)
@@ -446,6 +448,34 @@ class StationsWindow(QWidget):
             page.set_language(code)
         for i in range(len(self.buttons)):
             self._style(i)
+
+    # --- Shared settings (SHARED_KEYS: the AI check rates) ----------------
+
+    def _share_rates(self) -> None:
+        """Station 1's rates for every station from the start, then any
+        change or Save on one station's page is copied to the others."""
+        first = self.pages[0].ctx.settings
+        for page in self.pages[1:]:
+            page.ctx.settings.set(**{k: first[k] for k in SHARED_KEYS})
+            page.ctx.settings.commit_keys(SHARED_KEYS)
+        for page in self.pages:
+            settings = page.ctx.settings
+            settings.changed.connect(lambda keys, s=settings: self._copy_rates(s, keys))
+            settings.committed.connect(lambda s=settings: self._save_rates(s))
+
+    def _copy_rates(self, source, keys: list) -> None:
+        shared = {k: source[k] for k in keys if k in SHARED_KEYS}
+        if not shared:
+            return
+        for page in self.pages:
+            if page.ctx.settings is not source:
+                page.ctx.settings.set(**shared)  # same value: no signal, so no loop
+
+    def _save_rates(self, source) -> None:
+        for page in self.pages:
+            settings = page.ctx.settings
+            if settings is not source and all(settings[k] == source[k] for k in SHARED_KEYS):
+                settings.commit_keys(SHARED_KEYS)
 
     def auto_start(self) -> None:
         for page in self.pages:

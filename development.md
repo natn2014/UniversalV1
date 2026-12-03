@@ -166,3 +166,21 @@ Each photo judged alone with the `.pt`, full frame:
   cameras, which have no web page. Requests are signed with the camera's own clock. The password comes from
   `--password` or `CAMERA_PASSWORD`. Try a password once: the account locks after about 5 wrong ones.
 - D92 job: Part Check glass `conf` 0.5 → 0.4 (changed on the station in the Tools tab).
+
+### Both cameras at 25 fps; one check rate for both stations (2026-12-03)
+- Left camera `.108` (serial F0A6AAHPSF2BF55) back on and set to 25 fps (`tools/onvif_camera.py`).
+  Both stations live (25 fps each, 5 checks/s each, box-model engine, 25 W): **0 over-current events
+  in 60 s**, GPU 20 % (short peaks to 99 % during a check), ~9.7 W, CPU 43–68 % per core (video
+  decoding), 58 °C, 5.3 / 7.5 GB memory.
+- A rate changed on one station's Settings page reached only that station's camera: each station had its
+  own `part_check_hz` (after a change, Right was at 1/s and Left at 5/s). Now `SHARED_KEYS` (`part_check_hz`,
+  `slow_tool_hz`, app/settings.py) are one value for every station, since they share one GPU:
+  - `StationsWindow` copies a change to the other stations.
+  - A Save also saves it for them (`AppSettings.commit_keys`), without saving their other unsaved edits.
+    Revert goes back on all.
+  - At start, Station 1's value wins.
+  - `AppContext` applies a rate change to its worker however it arrives, and the other page's spinbox
+    follows.
+- Both stations now run at 1 check/s, the value the user set on the Right page.
+- Testing note: a test that leaves a station with unsaved edits hangs the suite at exit (the close
+  handler's "save changes?" dialog). Revert in the test's cleanup.

@@ -177,6 +177,7 @@ class SettingsTab(QWidget):
         self.part_check_spinbox.setSuffix(" Hz")
         self.part_check_spinbox.setValue(settings["part_check_hz"])
         self.part_check_spinbox.valueChanged.connect(self._on_part_check_hz_changed)
+        settings.changed.connect(self._show_shared_rates)
         attach_numpad(self.part_check_spinbox, "Part Check Rate")
 
         self.autocapture_max_spinbox = self._make_setting_spinbox(
@@ -840,13 +841,19 @@ class SettingsTab(QWidget):
 
     @Slot(float)
     def _on_slow_tool_hz_changed(self, hz: float) -> None:
-        self._ctx.settings.set(slow_tool_hz=hz)
-        self._ctx.worker.set_slow_hz(hz)
+        self._ctx.settings.set(slow_tool_hz=hz)  # the worker follows (AppContext)
 
     @Slot(float)
     def _on_part_check_hz_changed(self, hz: float) -> None:
         self._ctx.settings.set(part_check_hz=hz)
-        self._ctx.worker.set_part_check_hz(hz)
+
+    def _show_shared_rates(self, keys: list) -> None:
+        """A rate changed from another station's page: show it here too."""
+        for key, box in (("slow_tool_hz", self.slow_tool_spinbox), ("part_check_hz", self.part_check_spinbox)):
+            if key in keys and box.value() != self._ctx.settings[key]:
+                box.blockSignals(True)
+                box.setValue(self._ctx.settings[key])
+                box.blockSignals(False)
 
     @Slot(int)
     def _on_camera_changed(self, index: int) -> None:

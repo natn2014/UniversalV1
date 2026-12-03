@@ -132,10 +132,16 @@ IMMEDIATE_KEYS = {"ok_count", "ng_count", "buzzer_enabled", "language",
                   "train_epochs"}
 
 
+# One value for every station: they share one GPU, so the AI check rates are
+# set once (StationsWindow copies a change, and its Save, to every station).
+SHARED_KEYS = ("part_check_hz", "slow_tool_hz")
+
+
 class AppSettings(QObject):
     """In-memory copy of app_settings.json, shared by every tab."""
 
     changed = Signal(list)  # keys whose value changed (set or revert)
+    committed = Signal()  # Save: the values are written to the file
 
     def __init__(self, path=None) -> None:
         """path: this station's settings file (None = app_settings.json)."""
@@ -164,6 +170,15 @@ class AppSettings(QObject):
         if self.unsaved_keys():
             self._saved = dict(self._values)
             save_app_settings(self._saved, self._path)
+            self.committed.emit()
+
+    def commit_keys(self, keys) -> None:
+        """Saves only these keys (a shared value saved on another station);
+        this station's other unsaved edits stay unsaved."""
+        part = {k: self._values[k] for k in keys if self._saved.get(k) != self._values[k]}
+        if part:
+            self._saved.update(part)
+            save_app_settings(part, self._path)
 
     def revert(self) -> list:
         """Back to the saved values; returns the keys that changed."""
